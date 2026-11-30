@@ -2,7 +2,7 @@
 // ================== LIVE TIKTOK (onglet « Live 🎥 ») ==================
 // =====================================================================
 // • Un live = une soirée (lundi → samedi, 19h → 22h), avec une liveuse principale et une assistante
-// • « ▶️ Démarrer le live » / « ⏹️ Terminer le live » (likes, objectif 20K, gagnant, parfum offert)
+// • « ▶️ Démarrer le live » / « ⏹️ Terminer le live » (likes, un gagnant par palier de 20K, parfums offerts)
 // • Les ventes du live NE sont PAS saisies à la main : ce sont les vraies ventes
 //     – en caisse : case « 🎥 Vente du live » (visible seulement pendant un live)
 //     – en livraison : source « Live » + choix du live → comptée quand la commande est « Livrée »
@@ -23,7 +23,7 @@ const LIVE_REGLAGES_LABELS = {
   salaireAssistante: "Salaire de l'assistante (FCFA / mois)",
   primeParMillion: "Prime par million vendu (FCFA, à partager)",
   partPrincipale: "Part de la prime pour la principale (%)",
-  objectifLikes: "Objectif de likes pour le tirage au sort"
+  objectifLikes: "Palier de likes pour un tirage au sort (20 000 = un gagnant à 20K, 40K, 60K…)"
 };
 
 const live = {
@@ -249,7 +249,7 @@ function liveRendreSoir() {
         <button class="secondary-btn" onclick="showView('caisse')">🛒 Vente en caisse</button>
         <button class="danger-btn" onclick="liveOuvrirFin(${liveJs(l["ID"])})">⏹️ Terminer le live</button>
       </div>
-      <p class="help-text">🎯 Objectif : <strong>${fmt(liveR("objectifLikes"))} likes</strong> → un parfum tiré au sort. Les likes et le gagnant sont notés en terminant le live.<br>
+      <p class="help-text">🎯 Un parfum tiré au sort à chaque palier de <strong>${fmt(liveR("objectifLikes"))} likes</strong> (${fmt(liveR("objectifLikes"))}, ${fmt(2 * liveR("objectifLikes"))}, ${fmt(3 * liveR("objectifLikes"))}…). Les likes et les gagnants sont notés en terminant le live.<br>
         En caisse, coche « 🎥 Vente du live » seulement pour un client qui achète grâce au live.</p>`;
     return;
   }
@@ -309,20 +309,33 @@ function liveNouvelleCommande() {
 }
 
 // =====================================================================
-// TERMINER / CORRIGER UN LIVE (likes, gagnant, parfum offert)
+// TERMINER / CORRIGER UN LIVE (likes, gagnants, parfums offerts)
 // =====================================================================
+// Plusieurs gagnants possibles : un tirage à chaque palier de likes (20K, 40K, 60K…).
+// Colonne « Gagnants » (JSON) : [{ palier, nom, tel, parfum, productId, le }]
+// Les anciennes colonnes « Gagnant » / « Parfum offert » restent remplies (lecture facile dans Sheets).
+function liveGagnants(l) {
+  let L = [];
+  try { L = JSON.parse(l["Gagnants"] || "[]"); } catch (e) { L = []; }
+  if (!Array.isArray(L)) L = [];
+  // live enregistré avant les gagnants multiples
+  if (!L.length && (l["Gagnant"] || l["Parfum offert"])) {
+    L = [{ palier: liveR("objectifLikes"), nom: l["Gagnant"] || "", tel: l["Téléphone gagnant"] || "", parfum: l["Parfum offert"] || "", productId: "" }];
+  }
+  return L;
+}
+const liveNbPaliers = (likes) => likes === "" || likes == null ? 0 : Math.floor(liveNum(likes) / liveR("objectifLikes"));
+const livePalierTexte = (p) => p ? `palier ${fmt(p)} likes` : "gagnant en plus";
+
 function liveOuvrirFin(id) {
   const l = liveParId(id);
   if (!l) return;
   const termine = l["Statut"] !== "En cours";
-  const dejaOffert = l["Parfum offert"];
-  const produitsEnStock = (products || []).filter((p) => !isServiceProduct(p) && (Number(p.stock) || 0) > 0)
-    .sort((a, b) => String(a.name).localeCompare(String(b.name), "fr"));
   document.getElementById("live-fin-modal")?.remove();
   const box = document.createElement("div");
   box.id = "live-fin-modal";
   box.className = "modal";
-  box.innerHTML = `<div class="modal-content" style="max-width:480px; max-height:94vh; overflow-y:auto;">
+  box.innerHTML = `<div class="modal-content" style="max-width:560px; max-height:94vh; overflow-y:auto;">
     <h3 style="margin-top:0;">${termine ? "✏️ Résultat du live" : "⏹️ Terminer le live"} ${proEscape(l["ID"])}</h3>
     <p class="help-text">${proEscape(liveJour(l["Date"]))} • début ${liveHeure(l["Début"])}${termine && l["Fin"] ? " • fin " + liveHeure(l["Fin"]) : ""}</p>
     <label>🎤 Liveuse principale</label>
@@ -330,20 +343,12 @@ function liveOuvrirFin(id) {
     <label>🤝 Assistante</label>
     <input type="text" id="lf-assistante" value="${proEscape(l["Assistante"])}" />
     <label>❤️ Likes atteints</label>
-    <input type="number" id="lf-likes" min="0" inputmode="numeric" value="${proEscape(l["Likes"])}" placeholder="Ex : 21500" />
+    <input type="number" id="lf-likes" min="0" inputmode="numeric" value="${proEscape(l["Likes"])}" placeholder="Ex : 43000" />
     <div id="lf-objectif" class="liv-client-info"></div>
-    <div id="lf-gagnant-zone">
-      <label>🏆 Gagnant du tirage au sort</label>
-      <input type="text" id="lf-gagnant" value="${proEscape(l["Gagnant"])}" placeholder="Nom ou pseudo TikTok" />
-      <label>📞 Téléphone du gagnant</label>
-      <input type="tel" id="lf-tel" inputmode="tel" value="${proEscape(l["Téléphone gagnant"])}" placeholder="77 123 45 67" />
-      <label>🎁 Parfum offert</label>
-      ${dejaOffert
-        ? `<div class="testeur-produit">${proEscape(dejaOffert)} <small>(déjà retiré du stock)</small></div>`
-        : `<select id="lf-parfum"><option value="">— Pas encore choisi —</option>${produitsEnStock.map((p) =>
-            `<option value="${p.id}">${proEscape(p.name)} (stock ${p.stock})</option>`).join("")}</select>
-           <p class="help-text" style="margin:4px 0 0;">Le parfum choisi est retiré du stock (motif « [LIVE] cadeau ») et son coût est compté dans Pro.</p>`}
-    </div>
+    <div class="liv-qui-titre" style="margin-top:12px;">🏆 Gagnants (un tirage par palier de ${fmt(liveR("objectifLikes"))} likes)</div>
+    <div id="lf-gagnants"></div>
+    <button type="button" class="secondary-btn small-btn" onclick="liveAjouterLigneGagnant()">➕ Ajouter un gagnant</button>
+    <p class="help-text" style="margin:4px 0 0;">Chaque parfum choisi est retiré du stock (motif « [LIVE] cadeau ») et son coût est compté dans Pro. Un parfum déjà donné ne peut plus être changé.</p>
     <label>📝 Note</label>
     <input type="text" id="lf-note" value="${proEscape(l["Note"])}" placeholder="Ex : coupure internet à 20h30" />
     <p id="lf-erreur" class="pro-error hidden"></p>
@@ -353,19 +358,60 @@ function liveOuvrirFin(id) {
     </div>
   </div>`;
   document.body.appendChild(box);
+  // gagnants déjà enregistrés
+  liveGagnants(l).forEach((g) => liveAjouterLigneGagnant(g));
   const majObjectif = () => {
     const v = document.getElementById("lf-likes").value;
     const el = document.getElementById("lf-objectif");
+    const n = liveNbPaliers(v);
+    // une ligne par palier atteint (sans jamais retirer une ligne remplie)
+    const lignes = () => [...document.querySelectorAll("#lf-gagnants .live-gagnant")];
+    const paliersPris = lignes().map((d) => Number(d.dataset.palier)).filter(Boolean);
+    for (let i = 1; i <= n; i++) {
+      const p = i * liveR("objectifLikes");
+      if (!paliersPris.includes(p)) liveAjouterLigneGagnant({ palier: p });
+    }
+    lignes().forEach((d) => {
+      const vide = !d.dataset.donne && !d.querySelector(".lg-nom").value.trim() && !d.querySelector(".lg-parfum")?.value;
+      if (vide && Number(d.dataset.palier) > n * liveR("objectifLikes")) d.remove();
+    });
     if (v === "") { el.className = "liv-client-info hidden"; return; }
-    const ok = liveNum(v) >= liveR("objectifLikes");
-    el.className = "liv-client-info " + (ok ? "existe" : "nouveau");
-    el.innerHTML = ok
-      ? `✅ Objectif de ${fmt(liveR("objectifLikes"))} likes atteint : tirage au sort d'un parfum.`
+    const prochain = (n + 1) * liveR("objectifLikes");
+    el.className = "liv-client-info " + (n ? "existe" : "nouveau");
+    el.innerHTML = n
+      ? `✅ ${n} palier${n > 1 ? "s" : ""} atteint${n > 1 ? "s" : ""} : <strong>${n} tirage${n > 1 ? "s" : ""} au sort</strong>. Prochain palier : ${fmt(prochain)} likes.`
       : `Objectif de ${fmt(liveR("objectifLikes"))} likes pas atteint (il manquait ${fmt(liveR("objectifLikes") - liveNum(v))}).`;
   };
   document.getElementById("lf-likes").addEventListener("input", majObjectif);
   majObjectif();
   document.getElementById("lf-ok").onclick = () => liveValiderFin(id, box);
+}
+
+function liveAjouterLigneGagnant(g = {}) {
+  const box = document.getElementById("lf-gagnants");
+  if (!box) return;
+  const donne = !!g.parfum;
+  const produitsEnStock = (products || []).filter((p) => !isServiceProduct(p) && (Number(p.stock) || 0) > 0)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "fr"));
+  const d = document.createElement("div");
+  d.className = "live-gagnant";
+  d.dataset.palier = g.palier || "";
+  if (donne) d.dataset.donne = "1";
+  d.innerHTML = `
+    <div class="live-gagnant-titre">🏆 ${livePalierTexte(g.palier)}
+      ${!donne ? `<button type="button" class="small-btn del-row" onclick="this.closest('.live-gagnant').remove()" title="Retirer">✕</button>` : ""}</div>
+    <div class="live-gagnant-champs">
+      <input type="text" class="lg-nom" value="${proEscape(g.nom || "")}" placeholder="Nom ou pseudo TikTok" />
+      <input type="tel" class="lg-tel" inputmode="tel" value="${proEscape(g.tel || "")}" placeholder="Téléphone" />
+      ${donne
+        ? `<div class="testeur-produit">🎁 ${proEscape(g.parfum)} <small>(déjà retiré du stock)</small></div>`
+        : `<select class="lg-parfum"><option value="">🎁 Parfum : pas encore choisi</option>${produitsEnStock.map((p) =>
+            `<option value="${p.id}">${proEscape(p.name)} (stock ${p.stock})</option>`).join("")}</select>`}
+    </div>`;
+  d.dataset.parfum = g.parfum || "";
+  d.dataset.productId = g.productId || "";
+  d.dataset.le = g.le || "";
+  box.appendChild(d);
 }
 
 async function liveValiderFin(id, box) {
@@ -375,32 +421,60 @@ async function liveValiderFin(id, box) {
   const err = (m) => { $("lf-erreur").textContent = m; $("lf-erreur").classList.remove("hidden"); };
   const likesTxt = $("lf-likes").value.trim();
   const likes = likesTxt === "" ? "" : Math.max(0, Math.round(liveNum(likesTxt)));
-  const atteint = likes !== "" && likes >= liveR("objectifLikes");
-  const gagnant = $("lf-gagnant").value.trim();
-  const tel = $("lf-tel").value.trim();
+  const nbPaliers = liveNbPaliers(likes);
   const principale = $("lf-principale").value.trim();
   if (!principale) return err("Nom de la liveuse principale obligatoire.");
-  const parfumId = $("lf-parfum") ? $("lf-parfum").value : "";
-  const parfum = parfumId ? (products || []).find((p) => String(p.id) === String(parfumId)) : null;
 
-  if (l["Statut"] === "En cours" && likes === "" && !confirm("Les likes ne sont pas notés. Terminer quand même ? (tu pourras les ajouter plus tard dans l'historique)")) return;
-  if (parfum) {
-    if (!stockPret()) return;
-    if ((Number(parfum.stock) || 0) < 1) return err(`Plus de stock pour ${parfum.name}.`);
-    if (!atteint && !confirm(`L'objectif de ${fmt(liveR("objectifLikes"))} likes n'est pas atteint. Offrir quand même ${parfum.name} ?`)) return;
-    if (!gagnant) return err("Indique le nom du gagnant pour le parfum offert.");
+  // lecture des gagnants
+  const nouveauxCadeaux = [];
+  const gagnants = [];
+  for (const d of document.querySelectorAll("#lf-gagnants .live-gagnant")) {
+    const nom = d.querySelector(".lg-nom").value.trim();
+    const telBrut = d.querySelector(".lg-tel").value.trim();
+    const tel = telBrut ? (typeof formatClientPhone === "function" ? formatClientPhone(telBrut) : telBrut) : "";
+    const sel = d.querySelector(".lg-parfum");
+    const produit = sel && sel.value ? (products || []).find((p) => String(p.id) === String(sel.value)) : null;
+    const palier = Number(d.dataset.palier) || 0;
+    if (!nom && !produit && !d.dataset.donne) continue; // ligne vide : ignorée
+    if (!nom) return err(`Indique le nom du gagnant (${livePalierTexte(palier)}).`);
+    const g = { palier, nom, tel, parfum: d.dataset.parfum || "", productId: d.dataset.productId || "", le: d.dataset.le || "" };
+    if (produit) {
+      g.parfum = produit.name;
+      g.productId = produit.id;
+      g.le = new Date().toISOString();
+      nouveauxCadeaux.push({ produit, g });
+    }
+    gagnants.push(g);
   }
 
+  if (l["Statut"] === "En cours" && likes === "" && !confirm("Les likes ne sont pas notés. Terminer quand même ? (tu pourras les ajouter plus tard dans l'historique)")) return;
+  if (nouveauxCadeaux.length) {
+    if (!stockPret()) return;
+    // stock suffisant, même si le même parfum est donné à plusieurs gagnants
+    const besoin = {};
+    nouveauxCadeaux.forEach(({ produit }) => { besoin[produit.id] = (besoin[produit.id] || 0) + 1; });
+    for (const pid of Object.keys(besoin)) {
+      const p = products.find((x) => String(x.id) === pid);
+      if ((Number(p.stock) || 0) < besoin[pid]) return err(`Pas assez de stock pour ${p.name} (reste ${p.stock}, demandé ${besoin[pid]}).`);
+    }
+    const totalCadeaux = gagnants.filter((g) => g.parfum).length;
+    if (totalCadeaux > nbPaliers && !confirm(`${totalCadeaux} parfum(s) offert(s) pour ${nbPaliers} palier(s) atteint(s) (${fmt(liveR("objectifLikes"))} likes chacun). Continuer quand même ?`)) return;
+    if (!confirm(`Retirer du stock :\n${nouveauxCadeaux.map(({ produit, g }) => `• ${produit.name} → ${g.nom}`).join("\n")}`)) return;
+  }
+
+  const avecParfum = gagnants.filter((g) => g.parfum);
   const champs = {
     "Principale": principale,
     "Assistante": $("lf-assistante").value.trim(),
     "Likes": likes,
-    "Objectif atteint": likes === "" ? "" : (atteint ? "Oui" : "Non"),
-    "Gagnant": gagnant,
-    "Téléphone gagnant": tel ? (typeof formatClientPhone === "function" ? formatClientPhone(tel) : tel) : "",
+    "Objectif atteint": likes === "" ? "" : (nbPaliers ? `Oui (${nbPaliers} palier${nbPaliers > 1 ? "s" : ""})` : "Non"),
+    "Gagnants": JSON.stringify(gagnants),
+    // colonnes lisibles dans Google Sheets
+    "Gagnant": gagnants.map((g) => g.nom).join(", "),
+    "Téléphone gagnant": gagnants.map((g) => g.tel).filter(Boolean).join(", "),
+    "Parfum offert": avecParfum.map((g) => g.parfum).join(", "),
     "Note": $("lf-note").value.trim()
   };
-  if (parfum) champs["Parfum offert"] = parfum.name;
 
   $("lf-ok").disabled = true;
   $("lf-ok").textContent = "⏳ Enregistrement…";
@@ -412,19 +486,21 @@ async function liveValiderFin(id, box) {
     return err("⚠️ " + e.message);
   }
 
-  // 🎁 parfum offert : retiré du stock (une seule fois)
-  if (parfum) {
-    const old = Number(parfum.stock) || 0;
-    parfum.stock = Math.max(0, old - 1);
+  // 🎁 parfums offerts : retirés du stock (une seule fois chacun)
+  if (nouveauxCadeaux.length) {
+    nouveauxCadeaux.forEach(({ produit, g }) => {
+      const old = Number(produit.stock) || 0;
+      produit.stock = Math.max(0, old - 1);
+      const change = {
+        date: new Date().toISOString(), productId: produit.id, productName: produit.name,
+        oldStock: old, newStock: produit.stock, delta: -1,
+        reason: `[LIVE] Cadeau ${id} (${livePalierTexte(g.palier)}) – gagnant : ${g.nom}`
+      };
+      logStockChangeToSheet(change);
+      if (Array.isArray(stockHistory)) stockHistory.push(change);
+    });
     saveProducts(products);
     sendStockToSheet(products);
-    const change = {
-      date: new Date().toISOString(), productId: parfum.id, productName: parfum.name,
-      oldStock: old, newStock: parfum.stock, delta: -1,
-      reason: `[LIVE] Cadeau ${id} – gagnant : ${gagnant}`
-    };
-    logStockChangeToSheet(change);
-    if (Array.isArray(stockHistory)) stockHistory.push(change);
     renderProductsForSale();
     if (typeof renderProductsTable === "function") renderProductsTable();
     updateNavBadges();
@@ -433,18 +509,23 @@ async function liveValiderFin(id, box) {
 
   box.remove();
   await liveCharger(true);
-  if (parfum && tel && confirm(`🎁 Envoyer un message WhatsApp à ${gagnant} pour annoncer son cadeau ?`)) liveWhatsappGagnant(id);
+  const aPrevenir = nouveauxCadeaux.filter(({ g }) => g.tel);
+  if (aPrevenir.length) {
+    alert(`🎁 ${aPrevenir.length} gagnant(s) à prévenir : utilise les boutons « 💬 » dans l'historique du live pour leur envoyer le message WhatsApp.`);
+    liveNav("historique");
+  }
 }
 
-function liveMessageGagnant(l) {
-  return `Bonjour ${l["Gagnant"]} 🎉\nFélicitations ! Tu as gagné le tirage au sort du live TikTok BSK du ${liveJour(l["Date"])} 🎁\nTon cadeau : ${l["Parfum offert"]}.\nPasse le récupérer à la boutique (ou dis-nous si tu préfères être livré).\nMerci de nous suivre ! 🧡`;
+function liveMessageGagnant(l, g) {
+  return `Bonjour ${g.nom} 🎉\nFélicitations ! Tu as gagné le tirage au sort du live TikTok BSK du ${liveJour(l["Date"])}${g.palier ? ` (palier ${fmt(g.palier)} likes)` : ""} 🎁\nTon cadeau : ${g.parfum || "un parfum BSK"}.\nPasse le récupérer à la boutique (ou dis-nous si tu préfères être livré).\nMerci de nous suivre ! 🧡`;
 }
-function liveWhatsappGagnant(id) {
+function liveWhatsappGagnant(id, index) {
   const l = liveParId(id);
-  if (!l) return;
-  const k = typeof clientPhoneKey === "function" ? clientPhoneKey(l["Téléphone gagnant"]) : String(l["Téléphone gagnant"]).replace(/\D/g, "");
+  const g = l && liveGagnants(l)[index];
+  if (!g) return;
+  const k = String(g.tel || "").replace(/\D/g, "");
   if (k.length < 9) return alert("Numéro du gagnant manquant.");
-  window.open(`https://wa.me/221${k.slice(-9)}?text=${encodeURIComponent(liveMessageGagnant(l))}`, "_blank");
+  window.open(`https://wa.me/221${k.slice(-9)}?text=${encodeURIComponent(liveMessageGagnant(l, g))}`, "_blank");
 }
 
 // =====================================================================
@@ -454,15 +535,20 @@ function liveCarte(l) {
   const st = liveStats(l["ID"]);
   const enCours = l["Statut"] === "En cours";
   const id = liveJs(l["ID"]);
+  const nb = liveNbPaliers(l["Likes"]);
+  const gagnants = liveGagnants(l);
   const likes = l["Likes"] === "" ? `<span class="badge warn">likes à noter</span>`
-    : `<span class="badge ${liveObjectifAtteint(l) ? "pos" : "neutral"}">❤️ ${fmt(l["Likes"])}${liveObjectifAtteint(l) ? " ✅" : ""}</span>`;
+    : `<span class="badge ${nb ? "pos" : "neutral"}">❤️ ${fmt(l["Likes"])}${nb ? ` ✅ ×${nb}` : ""}</span>`;
+  const manquants = Math.max(0, nb - gagnants.filter((g) => g.parfum).length);
   return `<div class="liv-card ${enCours ? "liv-b-route" : "liv-b-livree"}">
     <div class="liv-top">
       <div>
         <div class="help-text" style="margin:0">${proEscape(l["ID"])} • ${liveHeure(l["Début"])}${l["Fin"] ? " → " + liveHeure(l["Fin"]) : ""}${l["Fin"] ? " (" + liveDuree(l["Début"], l["Fin"]) + ")" : ""}</div>
         <div class="liv-nom">${proEscape(liveMaj(liveJour(l["Date"])))}</div>
         <div class="liv-mut">🎤 ${proEscape(l["Principale"])}${l["Assistante"] ? " • 🤝 " + proEscape(l["Assistante"]) : ""}</div>
-        ${l["Gagnant"] ? `<div class="liv-mut">🏆 ${proEscape(l["Gagnant"])}${l["Parfum offert"] ? " • 🎁 " + proEscape(l["Parfum offert"]) : " • 🎁 parfum à choisir"}</div>` : ""}
+        ${gagnants.map((g, i) => `<div class="liv-mut">🏆 ${proEscape(g.nom)}${g.palier ? ` <small>(${fmt(g.palier)})</small>` : ""} • ${g.parfum ? "🎁 " + proEscape(g.parfum) : "🎁 parfum à choisir"}
+          ${g.tel ? `<button class="secondary-btn small-btn" onclick="liveWhatsappGagnant(${id}, ${i})">💬</button>` : ""}</div>`).join("")}
+        ${!enCours && manquants ? `<div class="liv-mut text-neg">⚠️ ${manquants} parfum(s) encore à attribuer</div>` : ""}
         ${l["Note"] ? `<div class="liv-mut">📝 ${proEscape(l["Note"])}</div>` : ""}
       </div>
       <div class="liv-prix">${fmt(st.ca)} FCFA
@@ -473,8 +559,7 @@ function liveCarte(l) {
     </div>
     <div class="liv-actions">
       ${enCours ? `<button class="danger-btn small-btn" onclick="liveOuvrirFin(${id})">⏹️ Terminer</button>`
-        : `<button class="secondary-btn small-btn" onclick="liveOuvrirFin(${id})">✏️ Likes / gagnant</button>`}
-      ${l["Gagnant"] && l["Téléphone gagnant"] ? `<button class="secondary-btn small-btn" onclick="liveWhatsappGagnant(${id})">💬 Gagnant</button>` : ""}
+        : `<button class="secondary-btn small-btn" onclick="liveOuvrirFin(${id})">✏️ Likes / gagnants</button>`}
       <button class="small-btn del-row" onclick="liveSupprimer(${id})">🗑️</button>
     </div>
   </div>`;
@@ -495,7 +580,7 @@ async function liveSupprimer(id) {
   if (st.nbVentesLiees || st.nbCommandes) {
     return alert(`Impossible : ${st.nbVentesLiees} vente(s) et ${st.nbCommandes} commande(s) sont rattachées à ce live. Il compte pour les primes.`);
   }
-  if (l["Parfum offert"]) return alert("Impossible : un parfum a été offert (retiré du stock) pour ce live.");
+  if (liveGagnants(l).some((g) => g.parfum)) return alert("Impossible : des parfums ont été offerts (retirés du stock) pour ce live.");
   if (!(await requireDeletePassword(`Supprimer le live ${proEscape(id)} du ${proEscape(liveJour(l["Date"]))} ?`, true))) return;
   try {
     await liveApi("supprimer", { id, code: DELETE_PASSWORD });
@@ -535,15 +620,15 @@ function liveCalculMois(mois) {
   const part = Math.min(100, Math.max(0, liveR("partPrincipale")));
   const primePrincipale = Math.round((prime * part) / 100);
   const primeAssistante = prime - primePrincipale;
-  const cadeaux = lives.filter((l) => l["Parfum offert"]);
-  const coutCadeaux = cadeaux.reduce((s, l) => s + (getUnitCost(l["Parfum offert"]) || 0), 0);
+  const cadeaux = lives.flatMap((l) => liveGagnants(l).filter((g) => g.parfum));
+  const coutCadeaux = cadeaux.reduce((s, g) => s + (getUnitCost(g.parfum) || 0), 0);
   const salaires = lives.length ? liveR("salairePrincipale") + liveR("salaireAssistante") : 0;
   return {
     lives, parLive, ca, cout, attente, millions, prime, primePrincipale, primeAssistante,
     cadeaux, coutCadeaux, salaires,
     resteProchainMillion: (millions + 1) * 1000000 - ca,
     resultat: ca - cout - salaires - prime - coutCadeaux,
-    objectifsAtteints: lives.filter(liveObjectifAtteint).length
+    paliers: lives.reduce((s, l) => s + liveNbPaliers(l["Likes"]), 0)
   };
 }
 
@@ -559,7 +644,7 @@ function liveRendrePrimes() {
   const [y, m] = live.mois.split("-").map(Number);
   const nomMois = new Date(y, m - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
   const pct = Math.min(100, ((r.ca % 1000000) / 1000000) * 100);
-  const sansCout = [...new Set(r.cadeaux.map((l) => l["Parfum offert"]).filter((n) => getUnitCost(n) === null))];
+  const sansCout = [...new Set(r.cadeaux.map((g) => g.parfum).filter((n) => getUnitCost(n) === null))];
 
   box.innerHTML = `
     <div class="dashboard-filters">
@@ -590,7 +675,7 @@ function liveRendrePrimes() {
       ${liveCard("Marge sur les ventes", fmt(r.ca - r.cout) + " F", "ventes − coût des produits (onglet Pro)")}
       ${liveCard("Salaires", fmt(r.salaires) + " F")}
       ${liveCard("Primes", fmt(r.prime) + " F")}
-      ${liveCard("🎁 Parfums offerts", fmt(r.cadeaux.length), `coût ${fmt(r.coutCadeaux)} F • objectif atteint ${r.objectifsAtteints}/${r.lives.length}`)}
+      ${liveCard("🎁 Parfums offerts", fmt(r.cadeaux.length), `coût ${fmt(r.coutCadeaux)} F • ${r.paliers} palier(s) atteint(s)`)}
       <div class="card pro-net ${r.resultat >= 0 ? "pos" : "neg"}"><div class="label">Ce que rapporte le live</div><div class="value">${fmt(r.resultat)} FCFA</div><div class="sub">marge − salaires − primes − cadeaux</div></div>
     </div>
     ${sansCout.length ? `<p class="help-text">⚠️ Coût de revient manquant (compté 0) : ${sansCout.map(proEscape).join(", ")}. À remplir dans Pro → Résultat.</p>` : ""}
@@ -598,12 +683,12 @@ function liveRendrePrimes() {
 
     <h3>Détail par live</h3>
     <table class="cards-mobile">
-      <thead><tr><th>Date</th><th>Équipe</th><th>Likes</th><th>Gagnant</th><th>Commandes</th><th>Ventes</th><th>À livrer</th></tr></thead>
+      <thead><tr><th>Date</th><th>Équipe</th><th>Likes</th><th>Gagnants</th><th>Commandes</th><th>Ventes</th><th>À livrer</th></tr></thead>
       <tbody>${r.parLive.length ? r.parLive.map(({ l, st }) => `<tr>
         <td data-label="Date">${proEscape(liveMaj(liveJour(l["Date"])))}<br><small class="help-text">${proEscape(l["ID"])}</small></td>
         <td data-label="Équipe">${proEscape(l["Principale"])}${l["Assistante"] ? "<br><small>" + proEscape(l["Assistante"]) + "</small>" : ""}</td>
-        <td data-label="Likes">${l["Likes"] === "" ? "—" : fmt(l["Likes"]) + (liveObjectifAtteint(l) ? " ✅" : "")}</td>
-        <td data-label="Gagnant">${proEscape(l["Gagnant"] || "—")}${l["Parfum offert"] ? "<br><small>🎁 " + proEscape(l["Parfum offert"]) + "</small>" : ""}</td>
+        <td data-label="Likes">${l["Likes"] === "" ? "—" : fmt(l["Likes"]) + (liveNbPaliers(l["Likes"]) ? ` ✅ ×${liveNbPaliers(l["Likes"])}` : "")}</td>
+        <td data-label="Gagnants">${liveGagnants(l).map((g) => `${proEscape(g.nom)}${g.parfum ? "<br><small>🎁 " + proEscape(g.parfum) + "</small>" : ""}`).join("<br>") || "—"}</td>
         <td data-label="Commandes">${st.nbCommandes}</td>
         <td data-label="Ventes"><strong>${fmt(st.ca)} F</strong>${st.remboursements ? `<br><small class="text-neg">dont −${fmt(st.remboursements)} remb.</small>` : ""}</td>
         <td data-label="À livrer">${st.montantAttente ? fmt(st.montantAttente) + " F" : "—"}</td>
