@@ -244,12 +244,14 @@ function liveRendreSoir() {
         ${liveCard("Livraisons livrées", fmt(st.caLivraisons) + " F", `${st.nbLivrees} commande(s)`)}
         ${liveCard("Total encaissé du live", fmt(st.ca) + " F", "compte pour les primes")}
       </div>
+      ${liveBlocGagnantsEnDirect(l)}
       <div class="cash-actions" style="margin-top:12px;">
         <button class="primary-btn" onclick="liveNouvelleCommande()">➕ Commande du live (livraison)</button>
+        <button class="primary-btn" onclick="liveOuvrirFin(${liveJs(l["ID"])}, true)">🏆 Noter un gagnant</button>
         <button class="secondary-btn" onclick="showView('caisse')">🛒 Vente en caisse</button>
         <button class="danger-btn" onclick="liveOuvrirFin(${liveJs(l["ID"])})">⏹️ Terminer le live</button>
       </div>
-      <p class="help-text">🎯 Un parfum tiré au sort à chaque palier de <strong>${fmt(liveR("objectifLikes"))} likes</strong> (${fmt(liveR("objectifLikes"))}, ${fmt(2 * liveR("objectifLikes"))}, ${fmt(3 * liveR("objectifLikes"))}…). Les likes et les gagnants sont notés en terminant le live.<br>
+      <p class="help-text">🎯 Un parfum tiré au sort à chaque palier de <strong>${fmt(liveR("objectifLikes"))} likes</strong> (${fmt(liveR("objectifLikes"))}, ${fmt(2 * liveR("objectifLikes"))}, ${fmt(3 * liveR("objectifLikes"))}…). Note chaque gagnant dès le tirage avec « 🏆 Noter un gagnant » (ou en terminant le live).<br>
         En caisse, coche « 🎥 Vente du live » seulement pour un client qui achète grâce au live.</p>`;
     return;
   }
@@ -281,6 +283,20 @@ function liveRendreSoir() {
     </div>
     ${duJour.length ? `<h3>Live${duJour.length > 1 ? "s" : ""} terminé${duJour.length > 1 ? "s" : ""} aujourd'hui</h3>` + duJour.map(liveCarte).join("") : ""}`;
   if (focus === "live-principale" || focus === "live-assistante") document.getElementById(focus)?.focus();
+}
+
+// gagnants déjà notés pendant le live en cours
+function liveBlocGagnantsEnDirect(l) {
+  const G = liveGagnants(l);
+  const nb = liveNbPaliers(l["Likes"]);
+  const id = liveJs(l["ID"]);
+  if (!G.length && l["Likes"] === "") return "";
+  return `<div class="payment-section" style="margin-top:12px;">
+    <h3 style="margin:0 0 6px;">🏆 Gagnants de ce live${l["Likes"] !== "" ? ` <small class="help-text">• ❤️ ${fmt(l["Likes"])} likes notés${nb ? ` (${nb} palier${nb > 1 ? "s" : ""})` : ""}</small>` : ""}</h3>
+    ${G.length ? G.map((g, i) => `<div class="testeur-ligne">🏆 <strong>${proEscape(g.nom)}</strong>${g.palier ? ` <small>(${fmt(g.palier)} likes)</small>` : ""} • ${g.parfum ? "🎁 " + proEscape(g.parfum) : "🎁 parfum à choisir"}
+        ${g.tel ? `<button class="secondary-btn small-btn" onclick="liveWhatsappGagnant(${id}, ${i})">💬</button>` : ""}</div>`).join("")
+      : `<div class="help-text">Aucun gagnant noté pour l'instant.</div>`}
+  </div>`;
 }
 
 async function liveDemarrer() {
@@ -327,22 +343,25 @@ function liveGagnants(l) {
 const liveNbPaliers = (likes) => likes === "" || likes == null ? 0 : Math.floor(liveNum(likes) / liveR("objectifLikes"));
 const livePalierTexte = (p) => p ? `palier ${fmt(p)} likes` : "gagnant en plus";
 
-function liveOuvrirFin(id) {
+// pendant = true : noter un gagnant PENDANT le live (le live continue)
+function liveOuvrirFin(id, pendant = false) {
   const l = liveParId(id);
   if (!l) return;
   const termine = l["Statut"] !== "En cours";
+  if (termine) pendant = false;
   document.getElementById("live-fin-modal")?.remove();
   const box = document.createElement("div");
   box.id = "live-fin-modal";
   box.className = "modal";
   box.innerHTML = `<div class="modal-content" style="max-width:560px; max-height:94vh; overflow-y:auto;">
-    <h3 style="margin-top:0;">${termine ? "✏️ Résultat du live" : "⏹️ Terminer le live"} ${proEscape(l["ID"])}</h3>
+    <h3 style="margin-top:0;">${pendant ? "🏆 Gagnants du live" : termine ? "✏️ Résultat du live" : "⏹️ Terminer le live"} ${proEscape(l["ID"])}</h3>
+    ${pendant ? `<p class="liv-client-info existe" style="margin:0 0 6px;">🔴 Le live continue : tu peux noter les likes du moment et le gagnant tout de suite. Tu pourras en ajouter d'autres plus tard.</p>` : ""}
     <p class="help-text">${proEscape(liveJour(l["Date"]))} • début ${liveHeure(l["Début"])}${termine && l["Fin"] ? " • fin " + liveHeure(l["Fin"]) : ""}</p>
     <label>🎤 Liveuse principale</label>
     <input type="text" id="lf-principale" value="${proEscape(l["Principale"])}" />
     <label>🤝 Assistante</label>
     <input type="text" id="lf-assistante" value="${proEscape(l["Assistante"])}" />
-    <label>❤️ Likes atteints</label>
+    <label>❤️ ${pendant ? "Likes en ce moment" : "Likes atteints"}</label>
     <input type="number" id="lf-likes" min="0" inputmode="numeric" value="${proEscape(l["Likes"])}" placeholder="Ex : 43000" />
     <div id="lf-objectif" class="liv-client-info"></div>
     <div class="liv-qui-titre" style="margin-top:12px;">🏆 Gagnants (un tirage par palier de ${fmt(liveR("objectifLikes"))} likes)</div>
@@ -353,7 +372,7 @@ function liveOuvrirFin(id) {
     <input type="text" id="lf-note" value="${proEscape(l["Note"])}" placeholder="Ex : coupure internet à 20h30" />
     <p id="lf-erreur" class="pro-error hidden"></p>
     <div class="modal-actions">
-      <button type="button" class="primary-btn" id="lf-ok" style="margin-top:0;">${termine ? "💾 Enregistrer" : "⏹️ Terminer le live"}</button>
+      <button type="button" class="primary-btn" id="lf-ok" style="margin-top:0;">${pendant ? "💾 Enregistrer (le live continue)" : termine ? "💾 Enregistrer" : "⏹️ Terminer le live"}</button>
       <button type="button" class="secondary-btn" style="margin-top:0;" onclick="document.getElementById('live-fin-modal').remove()">Annuler</button>
     </div>
   </div>`;
@@ -384,7 +403,7 @@ function liveOuvrirFin(id) {
   };
   document.getElementById("lf-likes").addEventListener("input", majObjectif);
   majObjectif();
-  document.getElementById("lf-ok").onclick = () => liveValiderFin(id, box);
+  document.getElementById("lf-ok").onclick = () => liveValiderFin(id, box, pendant);
 }
 
 function liveAjouterLigneGagnant(g = {}) {
@@ -414,7 +433,7 @@ function liveAjouterLigneGagnant(g = {}) {
   box.appendChild(d);
 }
 
-async function liveValiderFin(id, box) {
+async function liveValiderFin(id, box, pendant = false) {
   const l = liveParId(id);
   if (!l) return;
   const $ = (i) => document.getElementById(i);
@@ -447,7 +466,7 @@ async function liveValiderFin(id, box) {
     gagnants.push(g);
   }
 
-  if (l["Statut"] === "En cours" && likes === "" && !confirm("Les likes ne sont pas notés. Terminer quand même ? (tu pourras les ajouter plus tard dans l'historique)")) return;
+  if (!pendant && l["Statut"] === "En cours" && likes === "" && !confirm("Les likes ne sont pas notés. Terminer quand même ? (tu pourras les ajouter plus tard dans l'historique)")) return;
   if (nouveauxCadeaux.length) {
     if (!stockPret()) return;
     // stock suffisant, même si le même parfum est donné à plusieurs gagnants
@@ -479,7 +498,7 @@ async function liveValiderFin(id, box) {
   $("lf-ok").disabled = true;
   $("lf-ok").textContent = "⏳ Enregistrement…";
   try {
-    await liveApi("terminer", { id, fin: new Date().toISOString(), champs });
+    await liveApi("terminer", { id, fin: new Date().toISOString(), champs, garderOuvert: pendant });
   } catch (e) {
     $("lf-ok").disabled = false;
     $("lf-ok").textContent = "Réessayer";
@@ -510,7 +529,9 @@ async function liveValiderFin(id, box) {
   box.remove();
   await liveCharger(true);
   const aPrevenir = nouveauxCadeaux.filter(({ g }) => g.tel);
-  if (aPrevenir.length) {
+  if (pendant) {
+    if (aPrevenir.length) alert(`🎁 Enregistré. Pour prévenir le gagnant sur WhatsApp, touche « 💬 » à côté de son nom dans « Live du soir ».`);
+  } else if (aPrevenir.length) {
     alert(`🎁 ${aPrevenir.length} gagnant(s) à prévenir : utilise les boutons « 💬 » dans l'historique du live pour leur envoyer le message WhatsApp.`);
     liveNav("historique");
   }
