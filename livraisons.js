@@ -33,6 +33,7 @@ const liv = {
   filtre: "Actives",
   periode: "day",
   source: "",
+  liveId: "",            // live TikTok de la commande (source « Live »)
   coutModifie: false,    // « payé au livreur » modifié à la main ?
   chargement: false,
   statut: "loading"      // loading | ok | offline
@@ -222,7 +223,7 @@ function livRendreListe() {
             <div style="margin-top:4px">
               <span class="badge liv-st-${k}">${proEscape(c["Statut"])}</span>
               <span class="badge ${c["Payé"] === "Oui" ? "pos" : "neg"}">${c["Payé"] === "Oui" ? "Payé" : "Non payé"}</span>
-              ${c["Source"] ? `<span class="badge neutral">${LIV_SOURCE_ICONS[c["Source"]] || ""} ${proEscape(c["Source"])}</span>` : ""}
+              ${c["Source"] ? `<span class="badge neutral">${LIV_SOURCE_ICONS[c["Source"]] || ""} ${proEscape(c["Live ID"] || c["Source"])}</span>` : ""}
             </div>
             <div class="liv-mut">${proEscape(c["Paiement"])}${c["Livreur"] ? " • 🛵 " + proEscape(c["Livreur"]) : ""}</div>
           </div>
@@ -351,7 +352,8 @@ async function livLivree(id) {
       clientId: c["ID client"] || "",
       clientName: c["Client"] || "",
       clientPhone: c["Téléphone"] || "",
-      wholesale: false
+      wholesale: false,
+      liveId: c["Live ID"] || "" // ✅ vente comptée dans le live où la commande a été prise
     };
     sales.push(sale);
     saveSales(sales);
@@ -465,10 +467,29 @@ function livRemplirListesForm() {
   document.querySelectorAll("#liv-lignes .liv-ligne select").forEach((sel) => { sel.innerHTML = livOptionsProduits(sel.value); });
   document.getElementById("liv-sources").innerHTML = LIV_SOURCES.map((s) =>
     `<button type="button" class="secondary-btn small-btn ${s === liv.source ? "active" : ""}" onclick="livChoisirSource(${livJs(s)})">${LIV_SOURCE_ICONS[s]} ${s}</button>`).join("");
+  livRemplirLive();
   livCalculer();
 }
 
-function livChoisirSource(s) { liv.source = s; livRemplirListesForm(); }
+function livChoisirSource(s) {
+  liv.source = s;
+  // ✅ source « Live » : on propose le live en cours (ou celui du jour)
+  if (s === "Live" && !liv.liveId && typeof liveParDefautCommande === "function") liv.liveId = liveParDefautCommande();
+  livRemplirListesForm();
+}
+
+// ✅ choix du live TikTok (visible seulement pour une commande « Live »)
+function livRemplirLive() {
+  const wrap = document.getElementById("liv-live-wrap");
+  const sel = document.getElementById("liv-live");
+  if (!wrap || !sel) return;
+  wrap.classList.toggle("hidden", liv.source !== "Live");
+  if (liv.source !== "Live") return;
+  sel.innerHTML = typeof liveOptionsCommande === "function"
+    ? liveOptionsCommande(liv.liveId)
+    : `<option value="">— Aucun live —</option>`;
+  sel.value = liv.liveId || "";
+}
 
 function livOptionsProduits(selId) {
   return `<option value="">— Produit —</option>` + (products || []).map((p) =>
@@ -603,6 +624,7 @@ function livViderForm() {
   document.getElementById("liv-form-titre").textContent = "Nouvelle commande à livrer";
   document.getElementById("liv-lignes").innerHTML = "";
   liv.source = "";
+  liv.liveId = "";
   livAjouterLigne();
   livCalculer();
 }
@@ -640,6 +662,7 @@ function livModifier(id) {
   livProduits(c).forEach(livAjouterLigne);
   if (!document.querySelector("#liv-lignes .liv-ligne")) livAjouterLigne();
   liv.source = c["Source"] || "";
+  liv.liveId = c["Live ID"] || "";
   livRemplirListesForm();
   livTelTape();
 }
@@ -669,6 +692,10 @@ async function livEnregistrer() {
   if (!liv.source) return alert("Choisis la source de la commande (Live, Instagram…).");
   if (!nom || !tel) return alert("Nom et téléphone du client obligatoires.");
   if (!lignes.length) return alert("Ajoute au moins un produit.");
+  // ✅ commande du live : rattachée à un live pour le total du live et les primes
+  const liveId = liv.source === "Live" ? (document.getElementById("liv-live")?.value || "") : "";
+  if (liv.source === "Live" && !liveId &&
+    !confirm("Aucun live choisi : cette commande ne comptera pas dans les ventes du live ni dans les primes des liveuses.\n\nEnregistrer quand même ?")) return;
 
   const client = livClientCaisse(nom, tel);
   const commande = {
@@ -687,7 +714,8 @@ async function livEnregistrer() {
     paye: !livMethod($("liv-paiement").value),
     livreur: $("liv-livreur").value,
     note: $("liv-note").value.trim(),
-    source: liv.source
+    source: liv.source,
+    liveId
   };
 
   const btn = $("liv-btn-save");

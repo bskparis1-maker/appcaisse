@@ -411,7 +411,8 @@ function fetchSalesFromSheet() {
             birthdayDiscount: Number(info.birthdayDiscount) || 0,
             clientId: info.clientId || "",
             clientName: info.clientName || "",
-            clientPhone: info.clientPhone || ""
+            clientPhone: info.clientPhone || "",
+            liveId: info.liveId || "" // ✅ vente rattachée à un live TikTok
           };
         });
 
@@ -588,6 +589,8 @@ function showView(viewName) {
     renderCreditsUI();
   } else if (viewName === "livraisons") {
     renderLivraisonsView();
+  } else if (viewName === "live") {
+    renderLiveView();
   } else if (viewName === "b2b") {
     if (!applyViewLock("b2b")) return; // ✅ code obligatoire
     renderB2BView();
@@ -1480,7 +1483,8 @@ function confirmSale() {
     clientId,
     clientName,
     clientPhone,
-    wholesale: !!wholesaleMode
+    wholesale: !!wholesaleMode,
+    liveId: typeof liveIdVenteCaisse === "function" ? liveIdVenteCaisse() : "" // ✅ case « Vente du live »
   };
 
   sales.push(sale);
@@ -1488,6 +1492,7 @@ function confirmSale() {
   sendSaleToSheet(sale);
 
   lastTicketSale = sale;
+  if (typeof liveApresVenteCaisse === "function") liveApresVenteCaisse();
 
   clearCart();
   renderProductsForSale();
@@ -3050,7 +3055,7 @@ function updateSalesViewForSelectedDate() {
     if (rembourse) tr.className = "vente-remboursement";
     tr.innerHTML = `
       <td>${timeStr}</td>
-      <td>${rembourse ? `<strong>↩️ Remboursement</strong><br><small>${proEscape(refundLabel(sale))}</small><br>` : ""}${productsHtml}</td>
+      <td>${sale.liveId ? `<span class="badge neutral">🎥 ${proEscape(sale.liveId)}</span><br>` : ""}${rembourse ? `<strong>↩️ Remboursement</strong><br><small>${proEscape(refundLabel(sale))}</small><br>` : ""}${productsHtml}</td>
       <td class="${rembourse ? "text-neg" : ""}">${fmt(amount)} FCFA</td>
       <td>${pm}</td>
       <td>
@@ -3202,7 +3207,8 @@ async function validerRemboursement(sale, lignes, box) {
     clientId: sale.clientId || "",
     clientName: sale.clientName || "",
     clientPhone: sale.clientPhone || "",
-    wholesale: false
+    wholesale: false,
+    liveId: sale.liveId || "" // ✅ un remboursement d'une vente du live est retiré du total du live
   };
   sales.push(refund);
   saveSales(sales);
@@ -3969,7 +3975,11 @@ function computePro(period, refStr) {
   // 4) Testeurs & casse : produits sortis du stock sans être vendus (au coût de revient)
   const pertesCost = getPertes()
     .filter((x) => inRange(x.date))
-    .reduce((s, x) => s + x.qty * (getUnitCost(x.productName) || 0), 0);
+    .reduce((s, x) => s + x.qty * (getUnitCost(x.productName) || 0), 0)
+    // ✅ + parfums offerts aux gagnants des lives TikTok (motif « [LIVE] » dans l'historique du stock)
+    + (stockHistory || [])
+      .filter((h) => String(h.reason || "").trim().toUpperCase().startsWith("[LIVE]") && inRange(h.date))
+      .reduce((s, h) => s + Math.max(0, -(Number(h.delta) || 0)) * (getUnitCost(h.productName) || 0), 0);
 
   const grossMargin = revenue - cogs;
   const fixed = fixedForPeriod(period);

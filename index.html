@@ -23,6 +23,7 @@
       <button onclick="showView('ventes')">Ventes</button>
       <button onclick="showView('credit')">Crédit</button> <!-- ✅ AJOUT -->
       <button onclick="showView('livraisons')">Livraisons 🛵</button>
+      <button onclick="showView('live')">Live 🎥</button>
       <button class="nav-pro" onclick="showView('b2b')">B2B 🏢 🔒</button>
       <button onclick="showView('clients')">Clients</button>
       <button onclick="showView('frais')">Frais</button>
@@ -122,6 +123,13 @@
           <div id="cash-quick" class="quick-amounts"></div>
           <div id="cash-rendu" class="rendu"></div>
         </div>
+
+        <!-- ✅ LIVE TIKTOK : visible seulement pendant un live -->
+        <label id="live-caisse-wrap" class="checkout-block live-caisse hidden">
+          <input type="checkbox" id="live-caisse" />
+          <span>🎥 <strong>Vente du live</strong> <small id="live-caisse-info"></small><br>
+            <small class="help-text">Coche seulement si le client achète grâce au live (sinon c'est une vente boutique normale).</small></span>
+        </label>
 
         <button class="primary-btn btn-valider" onclick="confirmSale()">✅ Valider la vente</button>
         <div class="checkout-secondary">
@@ -690,6 +698,13 @@
 
           <label>Source de la commande *</label>
           <div id="liv-sources" class="dashboard-quick" style="margin-bottom:8px;"></div>
+          <!-- ✅ commande prise pendant un live TikTok -->
+          <div id="liv-live-wrap" class="live-choix hidden">
+            <label>🎥 Live TikTok de cette commande
+              <select id="liv-live" onchange="liv.liveId = this.value"></select>
+            </label>
+            <p class="help-text" style="margin:4px 0 0;">La vente comptera pour ce live (et pour la prime des liveuses) quand la commande sera <strong>Livrée</strong>, même si c'est un autre jour.</p>
+          </div>
 
           <div class="form-grid">
             <label>Téléphone du client *
@@ -798,6 +813,33 @@
       </div>
     </section>
 
+
+    <!-- ============ VUE LIVE TIKTOK ============ -->
+    <section id="view-live" class="view hidden">
+      <h2>Live TikTok 🎥</h2>
+      <div class="liv-sub">
+        <button class="secondary-btn live-sub-btn" data-vue="soir" onclick="liveNav('soir')">🎥 Live du soir</button>
+        <button class="secondary-btn live-sub-btn" data-vue="historique" onclick="liveNav('historique')">📅 Historique</button>
+        <button class="secondary-btn live-sub-btn" data-vue="primes" onclick="liveNav('primes')">💰 Primes &amp; bilan 🔒</button>
+        <button class="secondary-btn" onclick="liveCharger()">↻</button>
+        <span id="live-etat" class="help-text"></span>
+      </div>
+
+      <div id="live-soir"></div>
+      <div id="live-historique" class="hidden"></div>
+      <div id="live-primes" class="hidden">
+        <div id="lock-live" class="pro-lock hidden">
+          <div style="font-size:34px;">🔒</div>
+          <p class="help-text">Entre le code pour voir les ventes des lives et les primes.</p>
+          <form onsubmit="liveDeverrouiller(event)">
+            <input type="password" id="lock-live-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+            <button type="submit" class="primary-btn">Déverrouiller</button>
+          </form>
+          <p id="lock-live-error" class="pro-error hidden">Code incorrect.</p>
+        </div>
+        <div id="live-primes-contenu" class="hidden"></div>
+      </div>
+    </section>
 
     <!-- ============ VUE B2B ============ -->
     <section id="view-b2b" class="view hidden">
@@ -1188,7 +1230,7 @@
           <div class="card"><div class="label">Marge brute</div><div class="value"><span id="pro-margin">0</span> FCFA</div><div class="label" id="pro-margin-rate"></div></div>
           <div class="card"><div class="label">Charges fixes (période)</div><div class="value"><span id="pro-fixed">0</span> FCFA</div></div>
           <div class="card" id="pro-expenses-card"><div class="label">Frais de l'onglet Frais</div><div class="value"><span id="pro-expenses">0</span> FCFA</div><div class="label" id="pro-expenses-note"></div></div>
-          <div class="card"><div class="label">Testeurs &amp; casse (coût)</div><div class="value"><span id="pro-pertes">0</span> FCFA</div><div class="label">déduits du résultat</div></div>
+          <div class="card"><div class="label">Testeurs, casse &amp; cadeaux live (coût)</div><div class="value"><span id="pro-pertes">0</span> FCFA</div><div class="label">déduits du résultat</div></div>
           <div class="card pro-net" id="pro-net-card"><div class="label">Résultat net</div><div class="value" id="pro-net">0 FCFA</div><div class="label" id="pro-net-label"></div></div>
         </div>
 
@@ -1274,6 +1316,7 @@
   <script src="app.js"></script>
   <script src="livraisons.js"></script>
   <script src="b2b.js"></script>
+  <script src="live.js"></script>
   <script src="pos80.js"></script>
 
 

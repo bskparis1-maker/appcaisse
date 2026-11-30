@@ -1462,3 +1462,17 @@ nav button.nav-current { box-shadow: 0 0 0 3px #fed7aa; }
 .stock-alerte { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 9999;
   background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 10px; padding: 10px 14px;
   font-size: 14px; box-shadow: 0 6px 18px rgba(0,0,0,.15); max-width: 92vw; }
+
+/* ✅ Live TikTok */
+.live-sub-btn.active { background: #111827; color: #fff; border-color: #111827; }
+nav .nav-badge.live-direct { background: #ef4444; font-size: 10px; letter-spacing: 0.03em; animation: live-clignote 1.4s ease-in-out infinite; }
+.live-direct-box { margin: 4px 0 12px; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg, #fef2f2, #fff7ed); border: 1px solid #fca5a5; }
+.live-direct-titre { font-size: 18px; font-weight: 800; color: #b91c1c; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.live-point { width: 12px; height: 12px; border-radius: 50%; background: #ef4444; display: inline-block; animation: live-clignote 1.4s ease-in-out infinite; }
+@keyframes live-clignote { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+nav .nav-badge.live-direct { font-weight: 700; }
+.live-caisse { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; border-color: #fca5a5; background: #fef2f2; }
+.live-caisse input[type="checkbox"] { width: 22px; height: 22px; flex-shrink: 0; accent-color: #ef4444; margin-top: 2px; }
+.live-choix { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: #fef2f2; border: 1px solid #fca5a5; }
+.live-choix label { font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 4px; }
+.live-choix select { padding: 8px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 14px; background: #fff; }
