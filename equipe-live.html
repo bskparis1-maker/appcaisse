@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>BSK – Équipe Live 🎥</title>
+<link rel="icon" href="logo.png" />
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #111827;
+    background: linear-gradient(135deg, #fdf2f8, #eef2ff); padding: 14px; }
+  .page { max-width: 760px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  header img { width: 52px; height: 52px; border-radius: 14px; object-fit: cover; border: 2px solid #f97316; background: #fff; }
+  h1 { font-size: 21px; margin: 0; }
+  .sous-titre { font-size: 13px; color: #6b7280; }
+  .bloc { background: #fff; border-radius: 16px; padding: 14px; margin-bottom: 12px; box-shadow: 0 8px 24px rgba(15, 23, 42, .08); }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  .mois { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .mois button { border: 1px solid #d1d5db; background: #fff; border-radius: 999px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
+  .mois button.actif { background: linear-gradient(135deg, #ec4899, #f97316); color: #fff; border-color: transparent; }
+  .grille { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  @media (min-width: 620px) { .grille { grid-template-columns: repeat(3, 1fr); } }
+  .carte { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px; }
+  .carte .lab { font-size: 12px; color: #6b7280; }
+  .carte .val { font-size: 20px; font-weight: 800; margin-top: 2px; }
+  .carte .sub { font-size: 12px; color: #6b7280; margin-top: 2px; }
+  .carte.top { background: linear-gradient(135deg, #fff7ed, #fdf2f8); border-color: #fdba74; }
+  .barre { height: 16px; background: #f3f4f6; border-radius: 999px; overflow: hidden; margin: 8px 0 4px; }
+  .barre span { display: block; height: 100%; background: linear-gradient(90deg, #ec4899, #f97316); border-radius: 999px; transition: width .6s; }
+  .aide { font-size: 13px; color: #6b7280; line-height: 1.4; }
+  .direct { border: 2px solid #ef4444; }
+  .point { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ef4444; margin-right: 6px; animation: clignote 1.2s infinite; }
+  @keyframes clignote { 50% { opacity: .2; } }
+  .live { border-top: 1px dashed #e5e7eb; padding: 10px 0; display: flex; justify-content: space-between; gap: 10px; }
+  .live:first-child { border-top: none; padding-top: 0; }
+  .live .jour { font-weight: 700; }
+  .live .det { font-size: 13px; color: #4b5563; margin-top: 2px; }
+  .live .montant { text-align: right; font-weight: 800; white-space: nowrap; }
+  .live .montant small { display: block; font-weight: 400; color: #6b7280; font-size: 12px; }
+  .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #f3f4f6; margin-top: 3px; }
+  .badge.ok { background: #d1fae5; color: #065f46; }
+  .etat { font-size: 12px; color: #6b7280; text-align: center; margin: 8px 0 20px; }
+  .erreur { color: #b91c1c; }
+  .hidden { display: none !important; }
+  .paie { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .paie .carte .val { font-size: 22px; }
+  .acces { max-width: 360px; margin: 30px auto; text-align: center; }
+  .acces input { width: 100%; font-size: 22px; text-align: center; letter-spacing: 4px; padding: 12px; border-radius: 12px; border: 1px solid #d1d5db; margin: 10px 0; }
+  .acces button, .btn { width: 100%; border: none; border-radius: 999px; padding: 12px; font-size: 16px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #ec4899, #f97316); cursor: pointer; }
+  .acces button:disabled { opacity: .6; }
+  .lien { background: none; border: none; color: #6b7280; text-decoration: underline; font-size: 13px; cursor: pointer; }
+  .bonjour { font-size: 15px; margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <img src="logo.png" alt="BSK" onerror="this.style.display='none'" />
+    <div>
+      <h1>Équipe Live 🎥</h1>
+      <div class="sous-titre">BSK • ventes et primes des lives TikTok</div>
+    </div>
+  </header>
+
+  <div id="acces" class="bloc acces hidden">
+    <div style="font-size:38px;">🔐</div>
+    <h2>Ton accès personnel</h2>
+    <p class="aide">Entre le code que la boutique t'a donné.</p>
+    <form onsubmit="seConnecter(event)">
+      <input type="password" id="code" inputmode="numeric" autocomplete="off" placeholder="Code" />
+      <button type="submit" id="btn-code">Voir mes chiffres</button>
+    </form>
+    <p class="aide erreur hidden" id="code-erreur"></p>
+  </div>
+
+  <div id="contenu" class="hidden">
+  <p class="bonjour" id="bonjour"></p>
+  <div id="direct"></div>
+
+  <div class="bloc">
+    <div class="mois" id="mois"></div>
+  </div>
+
+  <div class="bloc">
+    <h2 id="titre-mois">💰 Primes du mois</h2>
+    <div class="grille" id="chiffres"></div>
+    <div style="margin-top:12px;">
+      <strong>Vers le prochain million</strong>
+      <div class="barre"><span id="barre" style="width:0%"></span></div>
+      <div class="aide" id="barre-texte"></div>
+    </div>
+  </div>
+
+  <div class="bloc">
+    <h2>👛 Ta paie du mois (estimée)</h2>
+    <div class="paie" id="paie"></div>
+    <p class="aide" id="regle"></p>
+  </div>
+
+  <div class="bloc">
+    <h2>🎬 Les lives du mois</h2>
+    <div id="lives"></div>
+  </div>
+
+  <div class="etat" id="etat">⏳ Chargement…</div>
+  <div style="text-align:center;margin-bottom:24px;"><button class="lien" onclick="seDeconnecter()">Se déconnecter de ce téléphone</button></div>
+  </div>
+</div>
+
+<script>
+/* Page de suivi pour l'équipe live : lecture seule, aucune action possible sur la caisse.
+   Elle lit les mêmes données que l'app (Google Sheets de la caisse) : lives, ventes, commandes. */
+const SHEET_URL = "https://script.google.com/macros/s/AKfycbwIuoPvoE_1DcLGWY5aoEdAHHM1l_2eoqL5VReGyF0P8ctbzmvQwt6tDcgSzRfxcbw/exec";
+const CODE_KEY = "bsk_equipe_live_code";
+const DEFAUTS = { objectifLikes: 20000, primeParMillion: 50000, part: 0, salaire: 0 };
+const etat = { role: "", lives: [], reglages: {}, ventes: [], commandes: [], mois: "", charge: false };
+const ROLES = { principale: "🎤 Liveuse principale", assistante: "🤝 Assistante" };
+
+const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("fr-FR");
+const num = (v) => Number(v) || 0;
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const R = (k) => { const v = etat.reglages[k]; return v === undefined || v === "" || isNaN(Number(v)) ? DEFAUTS[k] : Number(v); };
+const ymLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+const jourLocal = (d) => `${ymLocal(d)}-${String(d.getDate()).padStart(2, "0")}`;
+const nomMois = (ym) => { const [y, m] = ym.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }); };
+const nomJour = (ymd) => { const d = new Date(ymd + "T12:00:00"); return isNaN(d) ? ymd : d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }); };
+const maj = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
+const heure = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); };
+const duree = (debut, fin) => { const m = Math.round(((fin ? new Date(fin) : new Date()) - new Date(debut)) / 60000); return m > 0 ? (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`) : ""; };
+
+function jsonp(action, payload) {
+  return new Promise((resolve, reject) => {
+    const cb = "cb_" + action + "_" + Date.now() + Math.floor(Math.random() * 1000);
+    const s = document.createElement("script");
+    const t = setTimeout(() => { delete window[cb]; s.remove(); reject(new Error("pas de réponse")); }, 25000);
+    window[cb] = (d) => { clearTimeout(t); delete window[cb]; s.remove(); resolve(d); };
+    s.onerror = () => { clearTimeout(t); delete window[cb]; s.remove(); reject(new Error("réseau")); };
+    s.src = `${SHEET_URL}?action=${action}&callback=${cb}` + (payload ? "&payload=" + encodeURIComponent(JSON.stringify(payload)) : "");
+    document.body.appendChild(s);
+  });
+}
+
+function codeGarde() { try { return localStorage.getItem(CODE_KEY) || ""; } catch (e) { return ""; } }
+
+function montrerAcces(msg) {
+  document.getElementById("contenu").classList.add("hidden");
+  document.getElementById("acces").classList.remove("hidden");
+  const err = document.getElementById("code-erreur");
+  err.textContent = msg || "";
+  err.classList.toggle("hidden", !msg);
+  setTimeout(() => document.getElementById("code").focus(), 50);
+}
+
+async function seConnecter(e) {
+  if (e) e.preventDefault();
+  const code = document.getElementById("code").value.trim();
+  if (!code) return;
+  const btn = document.getElementById("btn-code");
+  btn.disabled = true; btn.textContent = "⏳ Vérification…";
+  try { localStorage.setItem(CODE_KEY, code); } catch (er) {}
+  await charger(true);
+  btn.disabled = false; btn.textContent = "Voir mes chiffres";
+}
+
+function seDeconnecter() {
+  try { localStorage.removeItem(CODE_KEY); } catch (e) {}
+  Object.assign(etat, { role: "", lives: [], reglages: {}, ventes: [], commandes: [] });
+  document.getElementById("code").value = "";
+  montrerAcces("");
+}
+
+async function charger(premier) {
+  const code = codeGarde();
+  if (!code) return montrerAcces("");
+  if (etat.charge) return;
+  etat.charge = true;
+  try {
+    const l = await jsonp("live_equipe", { code });
+    if (!l || !l.ok) {
+      if (/code incorrect/i.test((l && l.error) || "")) {
+        try { localStorage.removeItem(CODE_KEY); } catch (e) {}
+        etat.charge = false;
+        return montrerAcces("Code incorrect. Vérifie auprès de la boutique.");
+      }
+      if (/unknown action|Action inconnue/i.test((l && l.error) || "")) throw new Error("La boutique doit mettre à jour le script Google (Code.gs).");
+      throw new Error((l && l.error) || "lives");
+    }
+    const [v, c] = await Promise.all([jsonp("getSales"), jsonp("liv_getAll").catch(() => null)]);
+    etat.role = l.data.role;
+    etat.lives = l.data.lives || [];
+    etat.reglages = l.data.reglages || {};
+    document.getElementById("acces").classList.add("hidden");
+    document.getElementById("contenu").classList.remove("hidden");
+    // seules les ventes rattachées à un live sont gardées
+    etat.ventes = (v && v.sales || []).map((s) => ({ total: num(s.total), liveId: (s.info || {}).liveId || "", raison: (s.info || {}).discountReason || "" }))
+      .filter((s) => s.liveId);
+    etat.commandes = c && c.ok ? (c.data.commandes || []).filter((x) => x["Live ID"]) : [];
+    document.getElementById("etat").textContent = "☁️ Mis à jour à " + new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + " • actualisation automatique";
+  } catch (e) {
+    if (!etat.role) { etat.charge = false; return montrerAcces("⚠️ " + (e.message === "réseau" || e.message === "pas de réponse" ? "Pas de connexion. Réessaie dans un instant." : e.message)); }
+    document.getElementById("etat").innerHTML = `<span class="erreur">⚠️ Impossible de charger les chiffres (internet ?). Nouvel essai dans 1 minute.</span>`;
+  }
+  etat.charge = false;
+  afficher();
+}
+
+// ventes encaissées d'un live (caisse + livraisons livrées − remboursements) et commandes pas encore livrées
+function stats(id) {
+  const V = etat.ventes.filter((s) => String(s.liveId) === String(id));
+  const ca = V.reduce((s, x) => s + x.total, 0);
+  const cmd = etat.commandes.filter((c) => String(c["Live ID"]) === String(id) && !["Annulée", "Retournée"].includes(c["Statut"]));
+  const attente = cmd.filter((c) => c["Statut"] !== "Livrée");
+  const montantCmd = (c) => ["client", "partage"].includes(c["Livreur payé par"]) ? num(c["Sous-total"]) : num(c["Total"]);
+  return {
+    ca, nbVentes: V.filter((s) => s.total > 0).length, nbCommandes: cmd.length,
+    nbAttente: attente.length, montantAttente: attente.reduce((s, c) => s + montantCmd(c), 0)
+  };
+}
+
+function gagnants(l) {
+  let L = [];
+  try { L = JSON.parse(l["Gagnants"] || "[]"); } catch (e) {}
+  if (!Array.isArray(L)) L = [];
+  if (!L.length && l["Gagnant"]) L = [{ palier: R("objectifLikes"), nom: l["Gagnant"], parfum: l["Parfum offert"] || "" }];
+  return L;
+}
+const paliers = (likes) => likes === "" || likes == null ? 0 : Math.floor(num(likes) / R("objectifLikes"));
+const prenom = (n) => String(n || "").trim().split(/\s+/)[0] || "";
+
+function calculMois(ym) {
+  const lives = etat.lives.filter((l) => String(l["Date"]).slice(0, 7) === ym).sort((a, b) => String(b["Début"] || b["Date"]).localeCompare(String(a["Début"] || a["Date"])));
+  const par = lives.map((l) => ({ l, st: stats(l["ID"]) }));
+  const ca = par.reduce((s, x) => s + x.st.ca, 0);
+  const attente = par.reduce((s, x) => s + x.st.montantAttente, 0);
+  const millions = Math.max(0, Math.floor(ca / 1000000));
+  const prime = millions * R("primeParMillion");
+  const part = Math.min(100, Math.max(0, R("part")));
+  // part arrondie comme dans l'app (principale arrondie, l'assistante a le reste)
+  const pP = Math.round((prime * (etat.role === "principale" ? part : 100 - part)) / 100);
+  const maPrime = etat.role === "principale" ? pP : prime - pP;
+  const meilleur = par.slice().sort((a, b) => b.st.ca - a.st.ca)[0];
+  return { lives, par, ca, attente, millions, prime, maPrime, part, meilleur,
+    likes: lives.reduce((s, l) => s + num(l["Likes"]), 0),
+    nbPaliers: lives.reduce((s, l) => s + paliers(l["Likes"]), 0),
+    nbGagnants: lives.reduce((s, l) => s + gagnants(l).length, 0) };
+}
+
+const carte = (lab, val, sub = "", cls = "") => `<div class="carte ${cls}"><div class="lab">${lab}</div><div class="val">${val}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+
+function afficher() {
+  if (!etat.role) return;
+  const auj = new Date();
+  document.getElementById("bonjour").innerHTML = `Bonjour 👋 Tu es connectée en tant que <strong>${ROLES[etat.role]}</strong>.`;
+  if (!etat.mois) etat.mois = ymLocal(auj);
+  // 3 derniers mois
+  const mois = [0, 1, 2].map((i) => ymLocal(new Date(auj.getFullYear(), auj.getMonth() - i, 1)));
+  document.getElementById("mois").innerHTML = mois.map((m) =>
+    `<button class="${m === etat.mois ? "actif" : ""}" onclick="etat.mois='${m}';afficher()">${maj(nomMois(m))}</button>`).join("");
+
+  // live en cours
+  const enCours = etat.lives.find((l) => l["Statut"] === "En cours");
+  const d = document.getElementById("direct");
+  if (enCours) {
+    const st = stats(enCours["ID"]);
+    const G = gagnants(enCours);
+    d.innerHTML = `<div class="bloc direct">
+      <h2><span class="point"></span>EN DIRECT</h2>
+      <div class="aide">🎤 ${esc(enCours["Principale"])}${enCours["Assistante"] ? " • 🤝 " + esc(enCours["Assistante"]) : ""} • depuis ${duree(enCours["Début"])}</div>
+      <div class="grille" style="margin-top:10px;">
+        ${carte("Encaissé ce soir", fmt(st.ca) + " F", "compte pour la prime")}
+        ${carte("Commandes prises", fmt(st.nbCommandes), st.nbAttente ? `${st.nbAttente} à livrer : ${fmt(st.montantAttente)} F` : "")}
+        ${carte("Gagnants", fmt(G.length), `un tirage tous les ${fmt(R("objectifLikes"))} likes`)}
+      </div></div>`;
+  } else d.innerHTML = "";
+
+  const r = calculMois(etat.mois);
+  const estMoisEnCours = etat.mois === ymLocal(auj);
+  document.getElementById("titre-mois").textContent = `💰 ${maj(nomMois(etat.mois))}`;
+  document.getElementById("chiffres").innerHTML =
+    carte("Ventes des lives", fmt(r.ca) + " F", r.attente ? `+ ${fmt(r.attente)} F à livrer` : "encaissé", "top") +
+    carte("Millions atteints", fmt(r.millions), `${fmt(R("primeParMillion"))} F par million`) +
+    carte("Ta prime", fmt(r.maPrime) + " F", `${r.part} % de ${fmt(r.prime)} F`) +
+    carte("Lives", fmt(r.lives.length), r.lives.length ? `moyenne ${fmt(r.ca / r.lives.length)} F / live` : "") +
+    carte("Likes", fmt(r.likes), `${r.nbPaliers} palier(s) atteint(s)`) +
+    carte("Meilleur live", r.meilleur && r.meilleur.st.ca > 0 ? fmt(r.meilleur.st.ca) + " F" : "—",
+      r.meilleur && r.meilleur.st.ca > 0 ? esc(maj(nomJour(r.meilleur.l["Date"]))) : "");
+
+  const reste = (r.millions + 1) * 1000000 - r.ca;
+  const pct = Math.min(100, ((r.ca % 1000000) / 1000000) * 100);
+  document.getElementById("barre").style.width = pct + "%";
+  document.getElementById("barre-texte").innerHTML = `${fmt(r.ca % 1000000)} / 1 000 000 F • ` +
+    (estMoisEnCours
+      ? `encore <strong>${fmt(reste)} F</strong> de ventes pour gagner ${fmt(Math.round(R("primeParMillion") * r.part / 100))} F de plus pour toi 💪`
+      : `mois terminé.`) +
+    (r.attente && estMoisEnCours ? `<br>📦 ${fmt(r.attente)} F de commandes du live attendent d'être livrées : elles compteront une fois livrées.` : "");
+
+  // paie : seulement celle de la personne connectée
+  document.getElementById("paie").innerHTML =
+    carte(`${ROLES[etat.role]} • total`, fmt(R("salaire") + r.maPrime) + " F", `${fmt(R("salaire"))} + ${fmt(r.maPrime)}`, "top") +
+    carte("Salaire fixe", fmt(R("salaire")) + " F", `+ prime ${fmt(r.maPrime)} F`);
+  document.getElementById("regle").innerHTML = `Règle : <strong>${fmt(R("primeParMillion"))} F</strong> de prime d'équipe par tranche complète d'un million vendu pendant les lives du mois, dont <strong>${r.part} %</strong> pour toi.
+    Seules les ventes <strong>encaissées</strong> comptent (ventes caisse du live + commandes livrées, moins les remboursements). Les compteurs repartent de zéro chaque mois.`;
+
+  document.getElementById("lives").innerHTML = r.par.length ? r.par.map(({ l, st }) => {
+    const G = gagnants(l);
+    const n = paliers(l["Likes"]);
+    return `<div class="live">
+      <div>
+        <div class="jour">${esc(maj(nomJour(l["Date"])))}${l["Statut"] === "En cours" ? ` <span class="badge" style="background:#fee2e2;color:#b91c1c;">🔴 en direct</span>` : ""}</div>
+        <div class="det">${heure(l["Début"])}${l["Fin"] ? " → " + heure(l["Fin"]) : ""} • 🎤 ${esc(l["Principale"])}${l["Assistante"] ? " • 🤝 " + esc(l["Assistante"]) : ""}</div>
+        <div class="det">${l["Likes"] === "" ? "❤️ likes pas encore notés" : `❤️ ${fmt(l["Likes"])} likes`}${n ? ` <span class="badge ok">✅ ${n} palier${n > 1 ? "s" : ""}</span>` : ""}</div>
+        ${G.length ? `<div class="det">🏆 ${G.map((g) => esc(prenom(g.nom)) + (g.parfum ? " (🎁 " + esc(g.parfum) + ")" : "")).join(", ")}</div>` : ""}
+      </div>
+      <div class="montant">${fmt(st.ca)} F
+        <small>${st.nbCommandes} commande(s) • ${st.nbVentes} vente(s) caisse</small>
+        ${st.nbAttente ? `<small>⏳ ${fmt(st.montantAttente)} F à livrer</small>` : ""}
+      </div>
+    </div>`;
+  }).join("") : `<p class="aide">Aucun live ce mois-ci pour l'instant.</p>`;
+}
+
+afficher();
+charger();
+setInterval(() => { if (!document.hidden) charger(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) charger(); });
+</script>
+</body>
+</html>

@@ -1517,3 +1517,14 @@ nav .nav-badge.live-direct { font-weight: 700; }
 .pf-produit small { color: #6b7280; }
 .pf-modes { grid-template-columns: repeat(2, 1fr); max-width: 360px; margin: 4px 0; }
 .pf-apercu { font-size: 14px; background: #fff7ed; border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+
+/* ✅ Vente en gros : fiche B2B obligatoire */
+.gros-bandeau { margin-top: 8px; background: #eef2ff; border: 1px solid #a5b4fc; border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.gros-bandeau small { color: #4b5563; }
+.gros-liste { position: static; display: block; max-height: 260px; overflow-y: auto; margin: 6px 0 10px; box-shadow: none; }
+#gros-modal label { display: block; font-size: 14px; margin-top: 8px; }
+#gros-modal input[type="text"], #gros-modal input[type="tel"] { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 15px; margin-top: 3px; }
+
+/* ✅ Lien de la page équipe live */
+.live-lien-equipe { display: flex; gap: 6px; align-items: center; }
+.live-lien-equipe input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 13px; background: #f9fafb; }

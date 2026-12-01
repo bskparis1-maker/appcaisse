@@ -724,7 +724,54 @@ function liveRendrePrimes() {
       </div>
       <button class="primary-btn" onclick="liveEnregistrerReglages()">💾 Enregistrer les réglages</button>
       <p class="help-text">Enregistrés dans Google Sheets : les mêmes sur tous les appareils.</p>
+    </details>
+
+    <details class="payment-section" style="margin-top:12px;" ${live.reglages.codePrincipaleDefini || live.reglages.codeAssistanteDefini ? "" : "open"}>
+      <summary style="cursor:pointer; font-weight:600;">🔗 Page de l'équipe live (code personnel pour chacune)</summary>
+      <p class="help-text">Chaque liveuse ouvre ce lien sur son téléphone et entre <strong>son code</strong> : elle voit les ventes des lives, les paliers, les gagnants et <strong>uniquement sa propre paie</strong>. Aucune action possible sur la caisse, pas de marge ni de coûts.</p>
+      <div class="live-lien-equipe">
+        <input type="text" readonly id="live-lien-equipe" value="${proEscape(liveLienEquipe())}" onclick="this.select()" />
+        <button class="secondary-btn small-btn" onclick="liveCopierLienEquipe()">📋 Copier</button>
+      </div>
+      <div class="form-grid" style="margin-top:10px;">
+        <label>🎤 Code de la principale ${live.reglages.codePrincipaleDefini ? `<span class="badge pos">✅ défini</span>` : `<span class="badge warn">pas encore défini</span>`}
+          <input type="text" id="live-code-principale" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="${live.reglages.codePrincipaleDefini ? "laisser vide pour garder l'actuel" : "ex : 4 chiffres"}" /></label>
+        <label>🤝 Code de l'assistante ${live.reglages.codeAssistanteDefini ? `<span class="badge pos">✅ défini</span>` : `<span class="badge warn">pas encore défini</span>`}
+          <input type="text" id="live-code-assistante" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="${live.reglages.codeAssistanteDefini ? "laisser vide pour garder l'actuel" : "ex : 4 chiffres"}" /></label>
+      </div>
+      <button class="primary-btn" onclick="liveEnregistrerCodes()">💾 Enregistrer les codes</button>
+      <p class="help-text">Au moins 4 caractères, un code différent pour chacune (et différent de 0507). Pour retirer l'accès à quelqu'un, donne-lui simplement un nouveau code.</p>
     </details>`;
+}
+
+// ---------- Page de l'équipe live (equipe-live.html) ----------
+function liveLienEquipe() {
+  return new URL("equipe-live.html", window.location.href).href.split("#")[0];
+}
+function liveCopierLienEquipe() {
+  const lien = liveLienEquipe();
+  const fini = () => alert("✅ Lien copié :\n" + lien + "\n\nEnvoie-le à l'équipe avec le code personnel de chacune.");
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(lien).then(fini).catch(() => prompt("Copie ce lien :", lien));
+  else prompt("Copie ce lien :", lien);
+}
+async function liveEnregistrerCodes() {
+  const cP = document.getElementById("live-code-principale").value.trim();
+  const cA = document.getElementById("live-code-assistante").value.trim();
+  if (!cP && !cA) return alert("Tape au moins un code.");
+  for (const c of [cP, cA].filter(Boolean)) {
+    if (c.length < 4) return alert("Un code doit avoir au moins 4 caractères.");
+    if (c === PRO_PASSWORD) return alert("Choisis un code différent du code de la caisse (0507).");
+  }
+  if (cP && cA && cP === cA) return alert("La principale et l'assistante doivent avoir des codes différents.");
+  const valeurs = {};
+  if (cP) valeurs.codePrincipale = cP;
+  if (cA) valeurs.codeAssistante = cA;
+  try {
+    live.reglages = await liveApi("reglages", { code: PRO_PASSWORD, valeurs });
+    liveEcrireCache();
+    liveRendre();
+    alert("✅ Code(s) enregistré(s).\n\n" + (cP ? `🎤 Principale : ${cP}\n` : "") + (cA ? `🤝 Assistante : ${cA}\n` : "") + "\nNote-les : ils ne seront plus affichés.");
+  } catch (e) { alert("⚠️ " + e.message); }
 }
 
 async function liveEnregistrerReglages() {
