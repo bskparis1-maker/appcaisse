@@ -869,3 +869,190 @@ document.addEventListener("DOMContentLoaded", () => {
     if (v && !v.classList.contains("hidden")) b2bCharger(true);
   }, 60000);
 });
+
+// =====================================================================
+// ✅ VENTE EN GROS DEPUIS LA CAISSE : fiche B2B obligatoire (01/12)
+// =====================================================================
+// En cochant « Vente en gros » dans la caisse, une fenêtre s'ouvre : on choisit l'établissement
+// (fiche B2B existante) ou on crée sa fiche. Sans fiche complète, pas de vente en gros.
+// La vente reste une vente de la caisse (argent dans la caisse, ventes du jour) mais porte
+// le nom de l'établissement ; la fiche passe en statut « Client ».
+const GROS_CHAMPS = [
+  ["Établissement", "gros-etab"],
+  ["Responsable", "gros-resp"],
+  ["Téléphone", "gros-tel"],
+  ["Adresse", "gros-adresse"]
+];
+// ✅ seuls le nom de l'établissement et le téléphone sont obligatoires
+const GROS_OBLIGATOIRES = ["Établissement", "Téléphone"];
+let grosClient = null; // fiche B2B choisie pour la vente en gros en cours
+
+function grosCase() { return document.getElementById("wholesale-mode"); }
+
+function grosBascule(coche) {
+  if (coche) grosOuvrir();
+  else { grosClient = null; grosMajBandeau(); if (typeof renderCart === "function") renderCart(); }
+}
+
+function grosOuvrir() {
+  const $ = (i) => document.getElementById(i);
+  $("gros-recherche").value = "";
+  $("gros-erreur").classList.add("hidden");
+  grosRemplirForm(null);
+  $("gros-form").classList.add("hidden");
+  $("gros-choix").classList.remove("hidden");
+  grosChercher();
+  $("gros-modal").classList.remove("hidden");
+  setTimeout(() => $("gros-recherche").focus(), 50);
+}
+
+function grosAnnuler() {
+  document.getElementById("gros-modal").classList.add("hidden");
+  if (!grosClient) {
+    const c = grosCase();
+    if (c) c.checked = false;
+    if (typeof renderCart === "function") renderCart();
+  }
+  grosMajBandeau();
+}
+
+function grosChercher() {
+  const q = sansAccent(document.getElementById("gros-recherche").value.trim());
+  const qTel = clientPhoneKey(q);
+  const L = (b2b.data.B2B_Clients || [])
+    .filter((c) => !q || sansAccent(c["Établissement"]).includes(q) || sansAccent(c["Responsable"]).includes(q) ||
+      (qTel.length >= 3 && clientPhoneKey(c["Téléphone"]).includes(qTel)))
+    .sort((a, b) => (a["Statut"] === "Client" ? 0 : 1) - (b["Statut"] === "Client" ? 0 : 1) ||
+      String(a["Établissement"]).localeCompare(String(b["Établissement"]), "fr"))
+    .slice(0, 8);
+  const box = document.getElementById("gros-liste");
+  box.innerHTML = L.map((c) => {
+    const manque = GROS_OBLIGATOIRES.filter((k) => !String(c[k] || "").trim()).map((k) => k.toLowerCase());
+    return `<button type="button" onclick="grosChoisir(${b2bJs(c.ID)})">
+      <strong>${proEscape(c["Établissement"])}</strong> <small>${proEscape(c["Responsable"] || "")} ${proEscape(c["Téléphone"] || "")}</small>
+      ${manque.length ? `<br><small class="text-neg">fiche à compléter : ${manque.join(", ")}</small>` : ""}</button>`;
+  }).join("") || `<div class="help-text" style="padding:6px 8px;">${q ? "Aucun établissement trouvé." : "Aucune fiche B2B pour l'instant."}</div>`;
+}
+
+function grosRemplirForm(c) {
+  const $ = (i) => document.getElementById(i);
+  $("gros-id").value = c ? c.ID : "";
+  GROS_CHAMPS.forEach(([k, id]) => { $(id).value = c ? c[k] || "" : ""; });
+  $("gros-form-titre").textContent = c ? `Fiche de ${c["Établissement"]}` : "Nouvelle fiche B2B";
+}
+
+// fiche existante : on l'ouvre pour vérifier / compléter
+function grosChoisir(id) {
+  const c = b2bClient(id);
+  if (!c) return;
+  grosRemplirForm(c);
+  document.getElementById("gros-choix").classList.add("hidden");
+  document.getElementById("gros-form").classList.remove("hidden");
+  const vide = GROS_CHAMPS.find(([k]) => GROS_OBLIGATOIRES.includes(k) && !String(c[k] || "").trim());
+  setTimeout(() => document.getElementById(vide ? vide[1] : "gros-etab").focus(), 50);
+}
+
+function grosNouvelle() {
+  const q = document.getElementById("gros-recherche").value.trim();
+  grosRemplirForm(null);
+  if (q) {
+    if (clientPhoneKey(q).length >= 7 && !/[a-zA-Z]/.test(q)) document.getElementById("gros-tel").value = q;
+    else document.getElementById("gros-etab").value = q;
+  }
+  document.getElementById("gros-choix").classList.add("hidden");
+  document.getElementById("gros-form").classList.remove("hidden");
+  setTimeout(() => document.getElementById("gros-etab").focus(), 50);
+}
+
+function grosRetourListe() {
+  document.getElementById("gros-form").classList.add("hidden");
+  document.getElementById("gros-choix").classList.remove("hidden");
+  document.getElementById("gros-erreur").classList.add("hidden");
+  grosChercher();
+}
+
+async function grosValider(e) {
+  if (e) e.preventDefault();
+  const $ = (i) => document.getElementById(i);
+  const err = (m) => { $("gros-erreur").textContent = m; $("gros-erreur").classList.remove("hidden"); };
+  const v = {};
+  GROS_CHAMPS.forEach(([k, id]) => { v[k] = $(id).value.trim().replace(/\s+/g, " "); });
+  const manque = GROS_OBLIGATOIRES.filter((k) => !v[k]).map((k) => k.toLowerCase());
+  if (manque.length) return err(`À remplir obligatoirement : ${manque.join(", ")}.`);
+  if (clientPhoneKey(v["Téléphone"]).length < 9) return err("Numéro de téléphone incomplet.");
+  const id = $("gros-id").value || b2bId("B2B");
+  const doublon = b2b.data.B2B_Clients.find((c) => String(c.ID) !== String(id) && clientPhoneKey(c["Téléphone"]) === clientPhoneKey(v["Téléphone"]));
+  if (doublon) return err(`Ce numéro est déjà celui de ${doublon["Établissement"]} : retourne à la liste et choisis cette fiche.`);
+
+  const ex = b2bClient(id);
+  const obj = {
+    ...(ex || {}),
+    ID: id,
+    "Établissement": v["Établissement"],
+    "Responsable": v["Responsable"],
+    "Téléphone": formatClientPhone(v["Téléphone"]),
+    "Adresse": v["Adresse"],
+    "Statut": "Client",
+    "Note": ex ? ex["Note"] || "" : "Créé depuis la caisse (vente en gros)",
+    "Créé le": ex ? ex["Créé le"] : b2bNow(),
+    "Mis à jour": b2bNow()
+  };
+  const btn = $("gros-valider");
+  btn.disabled = true;
+  btn.textContent = "⏳ Enregistrement…";
+  try {
+    await b2bSave([{ feuille: "B2B_Clients", obj }]);
+  } catch (er) {
+    btn.disabled = false;
+    btn.textContent = "✅ Valider et vendre en gros";
+    return err("⚠️ Fiche non enregistrée : " + er.message);
+  }
+  btn.disabled = false;
+  btn.textContent = "✅ Valider et vendre en gros";
+  grosClient = b2bClient(id);
+  $("gros-modal").classList.add("hidden");
+  const c = grosCase();
+  if (c) c.checked = true;
+  grosMajBandeau();
+  if (typeof renderCart === "function") renderCart();
+}
+
+function grosMajBandeau() {
+  const box = document.getElementById("gros-bandeau");
+  if (!box) return;
+  if (!grosClient || !grosCase()?.checked) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.classList.remove("hidden");
+  box.innerHTML = `🏢 Vente en gros pour <strong>${proEscape(grosClient["Établissement"])}</strong>
+    <small>(${[grosClient["Responsable"], grosClient["Téléphone"]].filter(Boolean).map(proEscape).join(" • ")})</small>
+    <button type="button" class="secondary-btn small-btn" onclick="grosOuvrir()">Changer</button>`;
+}
+
+// prix de gros proposé : tarif B2B du produit (onglet B2B → Tarifs), sinon prix boutique
+function grosPrixPropose(product) {
+  return typeof b2bTarif === "function" ? b2bTarif(product) : Number(product.price) || 0;
+}
+
+// une vente en gros n'est possible qu'avec une fiche B2B choisie
+function grosPret() {
+  if (!grosCase()?.checked) return true;
+  if (grosClient) return true;
+  alert("🏢 Vente en gros : choisis ou crée d'abord la fiche B2B de l'établissement.");
+  grosOuvrir();
+  return false;
+}
+
+// après la vente : on revient en vente normale pour le client suivant
+function grosApresVente() {
+  const c = grosCase();
+  if (c) c.checked = false;
+  grosClient = null;
+  grosMajBandeau();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("gros-recherche")?.addEventListener("input", grosChercher);
+  document.getElementById("gros-modal")?.addEventListener("keydown", (e) => { if (e.key === "Escape") grosAnnuler(); });
+  // une case restée cochée par le navigateur après un rechargement n'a pas de fiche : on la décoche
+  const c = grosCase();
+  if (c) c.checked = false;
+});

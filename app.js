@@ -867,7 +867,9 @@ if (product.name.toLowerCase() === "couture") {
 }
 
   if (wholesaleMode) {
-    const custom = Number(prompt(`Prix unitaire (gros) pour ${product.name} (FCFA) :`));
+    if (typeof grosPret === "function" && !grosPret()) return; // ✅ fiche B2B obligatoire
+    const propose = typeof grosPrixPropose === "function" ? grosPrixPropose(product) : "";
+    const custom = Number(prompt(`Prix unitaire (gros) pour ${product.name} (FCFA) :`, propose));
     if (!custom || custom <= 0) return;
     unitPrice = custom;
     wholesale = true;
@@ -1263,6 +1265,7 @@ function confirmSale() {
     return;
   }
   if (!stockPret()) return; // ✅ jamais de vente sur un stock pas chargé
+  if (typeof grosPret === "function" && !grosPret()) return; // ✅ vente en gros : fiche B2B obligatoire
 
   const isCreditSale = document.getElementById("credit-mode")?.checked === true;
 
@@ -1355,9 +1358,16 @@ function confirmSale() {
       clientPhone = client.phone || "";
     }
   }
+  // ✅ vente en gros : l'établissement de la fiche B2B est le client de la vente
+  const grosFiche = wholesaleMode && typeof grosClient !== "undefined" ? grosClient : null;
+  if (grosFiche) {
+    clientName = grosFiche["Établissement"] || "";
+    clientPhone = grosFiche["Téléphone"] || "";
+  }
 
   const discountReasonInput = document.getElementById("cart-discount-reason");
-  const userReason = discountReasonInput ? discountReasonInput.value.trim() : "";
+  let userReason = discountReasonInput ? discountReasonInput.value.trim() : "";
+  if (grosFiche) userReason = `Vente en gros : ${grosFiche["Établissement"]}${grosFiche["Responsable"] ? " (" + grosFiche["Responsable"] + ")" : ""} [B2B:${grosFiche.ID}]` + (userReason ? " – " + userReason : "");
 
   let promoDiscount = totals.promoDiscount || 0;
   let manualDiscount = totals.manualDiscount || 0;
@@ -1413,6 +1423,7 @@ function confirmSale() {
 
   lastTicketSale = sale;
   if (typeof liveApresVenteCaisse === "function") liveApresVenteCaisse();
+  if (grosFiche && typeof grosApresVente === "function") grosApresVente();
 
   clearCart();
   renderProductsForSale();

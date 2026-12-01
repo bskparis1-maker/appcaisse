@@ -57,9 +57,10 @@
         <p class="help-text" style="margin:4px 0 0;">Les promos et les remises « 2 pour… » se règlent dans Pro → 🏷️ Promos &amp; remises.</p>
 
         <label style="display:block; margin-top:8px;">
-          <input type="checkbox" id="wholesale-mode" />
-          Vente en gros (prix personnalisés, remises désactivées)
+          <input type="checkbox" id="wholesale-mode" onchange="grosBascule(this.checked)" />
+          Vente en gros (fiche B2B obligatoire, prix de gros, remises désactivées)
         </label>
+        <div id="gros-bandeau" class="gros-bandeau hidden"></div>
 
         <!-- ✅ AJOUT : MODE VENTE À CRÉDIT -->
         <label style="display:block; margin-top:8px;">
@@ -1340,6 +1341,39 @@
         <div class="modal-actions">
           <button type="submit" class="primary-btn" style="margin-top:0;">Enregistrer</button>
           <button type="button" class="secondary-btn" style="margin-top:0;" onclick="closeClientFormModal()">Annuler</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ✅ MODALE VENTE EN GROS : fiche B2B obligatoire -->
+  <div id="gros-modal" class="modal hidden">
+    <div class="modal-content" style="max-width:460px;">
+      <h3 style="margin-top:0;">🏢 Vente en gros</h3>
+      <p class="help-text" style="margin-top:0;">Pour vendre en gros, la fiche B2B de l'établissement est obligatoire (nom et téléphone au minimum).</p>
+      <div id="gros-choix">
+        <label for="gros-recherche">Établissement déjà enregistré</label>
+        <input type="text" id="gros-recherche" placeholder="🔍 Nom, responsable ou numéro…" autocomplete="off" />
+        <div id="gros-liste" class="client-picker-list gros-liste"></div>
+        <button type="button" class="primary-btn" onclick="grosNouvelle()">➕ Nouvelle fiche B2B</button>
+        <button type="button" class="secondary-btn" onclick="grosAnnuler()">Annuler</button>
+      </div>
+      <form id="gros-form" class="hidden" onsubmit="grosValider(event)">
+        <h4 id="gros-form-titre" style="margin:6px 0;">Nouvelle fiche B2B</h4>
+        <input type="hidden" id="gros-id" />
+        <label for="gros-etab">Établissement *</label>
+        <input type="text" id="gros-etab" placeholder="Ex : Salon Beauté Divine" autocomplete="off" />
+        <label for="gros-resp">Nom du responsable</label>
+        <input type="text" id="gros-resp" placeholder="Ex : Mme Ndiaye" autocomplete="off" />
+        <label for="gros-tel">Téléphone du responsable *</label>
+        <input type="tel" id="gros-tel" inputmode="tel" placeholder="77 123 45 67" autocomplete="off" />
+        <label for="gros-adresse">Adresse de l'établissement</label>
+        <input type="text" id="gros-adresse" placeholder="Ex : Liberté 6, rond-point" autocomplete="off" />
+        <p id="gros-erreur" class="pro-error hidden"></p>
+        <div class="modal-actions">
+          <button type="submit" id="gros-valider" class="primary-btn" style="margin-top:0;">✅ Valider et vendre en gros</button>
+          <button type="button" class="secondary-btn" style="margin-top:0;" onclick="grosRetourListe()">← Liste</button>
+          <button type="button" class="secondary-btn" style="margin-top:0;" onclick="grosAnnuler()">Annuler</button>
         </div>
       </form>
     </div>
