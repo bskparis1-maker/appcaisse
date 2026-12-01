@@ -493,7 +493,7 @@ function livRemplirLive() {
 
 function livOptionsProduits(selId) {
   return `<option value="">— Produit —</option>` + (products || []).map((p) =>
-    `<option value="${p.id}" ${String(p.id) === String(selId) ? "selected" : ""}>${proEscape(p.name)} (${fmt(getPromoPrice(p.price))} F${isServiceProduct(p) ? "" : ", stock " + p.stock})</option>`).join("");
+    `<option value="${p.id}" ${String(p.id) === String(selId) ? "selected" : ""}>${proEscape(p.name)} (${fmt(getPromoPrice(p.price, p))} F${isServiceProduct(p) ? "" : ", stock " + p.stock})</option>`).join("");
 }
 
 function livAjouterLigne(l = {}) {
@@ -513,7 +513,7 @@ function livAjouterLigne(l = {}) {
 function livProduitChoisi(sel) {
   const p = products.find((x) => String(x.id) === sel.value);
   const prix = sel.parentElement.querySelectorAll("input")[1];
-  if (p) prix.value = getPromoPrice(p.price);
+  if (p) prix.value = getPromoPrice(p.price, p);
   livCalculer();
 }
 

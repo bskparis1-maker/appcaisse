@@ -563,6 +563,9 @@ function showView(viewName) {
   } else if (viewName === "pertes") {
     if (!applyViewLock("pertes")) return;
     renderPertesView();
+  } else if (viewName === "promos") {
+    if (!applyViewLock("promos")) return;
+    renderPromosView();
   } else if (viewName === "coffre") {
     renderCoffreView();
   } else if (viewName === "bilan") {
@@ -601,75 +604,8 @@ function showView(viewName) {
 
 // ================== CAISSE ==================
 // -------- PROMO --------
-function getCurrentPromo() {
-  try {
-    return JSON.parse(localStorage.getItem("promo") || "{}");
-  } catch (e) {
-    return {};
-  }
-}
-function saveCurrentPromo(promo) {
-  localStorage.setItem("promo", JSON.stringify(promo));
-}
-
-function getPromoPrice(basePrice) {
-  const promo = getCurrentPromo();
-  if (!promo.start || !promo.end) return basePrice;
-
-  const now = new Date();
-  const start = new Date(promo.start + "T00:00:00");
-  const end = new Date(promo.end + "T23:59:59");
-  if (now < start || now > end) return basePrice;
-
-  if (basePrice === 8000) return promo.new8000 || basePrice;
-  if (basePrice === 5000) return promo.new5000 || basePrice;
-  return basePrice;
-}
-
-function isPromoActiveNow() {
-  const promo = getCurrentPromo();
-  if (!promo.start || !promo.end) return false;
-
-  const now = new Date();
-  const start = new Date(promo.start + "T00:00:00");
-  const end = new Date(promo.end + "T23:59:59");
-  return now >= start && now <= end;
-}
-
-function openPromoModal() {
-  const popup = document.getElementById("promo-popup");
-  if (!popup) return;
-
-  const promo = getCurrentPromo();
-  document.getElementById("promo-8000").value = promo.new8000 || 8000;
-  document.getElementById("promo-5000").value = promo.new5000 || 5000;
-  document.getElementById("promo-start").value = promo.start || "";
-  document.getElementById("promo-end").value = promo.end || "";
-  popup.classList.remove("hidden");
-}
-
-function closePromoPopup() {
-  const popup = document.getElementById("promo-popup");
-  if (!popup) return;
-  popup.classList.add("hidden");
-}
-
-function savePromo() {
-  const p8000 = Number(document.getElementById("promo-8000").value) || 8000;
-  const p5000 = Number(document.getElementById("promo-5000").value) || 5000;
-  const start = document.getElementById("promo-start").value;
-  const end = document.getElementById("promo-end").value;
-
-  if (!start || !end) {
-    alert("Merci de définir une date de début et une date de fin.");
-    return;
-  }
-
-  saveCurrentPromo({ start, end, new8000: p8000, new5000: p5000 });
-  alert("Promo enregistrée.");
-  closePromoPopup();
-  renderProductsForSale();
-}
+// ✅ 01/12 : promos et règles de remise gérées dans Pro → « 🏷️ Promos & remises » (fichier promos.js) :
+// getPromoPrice, isPromoActiveNow et calculerReglesRemise y sont définies.
 
 function onToggleCreditMode(checked) {
   if (checked) {
@@ -877,12 +813,13 @@ function renderProductsForSale() {
   container.innerHTML = "";
 
   products.forEach((p) => {
-    const promoPrice = getPromoPrice(p.price);
+    const promoPrice = getPromoPrice(p.price, p);
+    const enPromo = promoPrice < p.price;
     const div = document.createElement("div");
-    div.className = "product-card";
+    div.className = "product-card" + (enPromo ? " en-promo" : "");
     div.innerHTML = `
-      <strong>${p.name}</strong><br>
-      Prix : ${promoPrice} FCFA<br>
+      <strong>${p.name}</strong>${enPromo ? ` <span class="badge-promo">PROMO</span>` : ""}<br>
+      Prix : ${enPromo ? `<s>${fmt(p.price)}</s> <strong>${fmt(promoPrice)} FCFA</strong>` : `${fmt(promoPrice)} FCFA`}<br>
       Stock : ${p.stock}<br>
       <label>Quantité :
         <input type="number" min="1" value="1" id="qty-${p.id}">
@@ -916,7 +853,7 @@ function addToCart(productId) {
 
   const wholesaleMode = document.getElementById("wholesale-mode")?.checked;
 
-  let unitPrice = getPromoPrice(product.price);
+  let unitPrice = getPromoPrice(product.price, product);
   let wholesale = false;
   
 // ✅ Produit "Couture" : prix libre à chaque vente
@@ -961,35 +898,16 @@ if (product.name.toLowerCase() === "couture") {
 
 function calculateCartTotals() {
   const wholesaleMode = document.getElementById("wholesale-mode")?.checked;
-  const promoPeriodActive = isPromoActiveNow();
 
   let baseTotal = 0;
-  let promo8000Qty = 0;
-  let thiourayeQty = 0;
-
   cart.forEach((item) => {
     baseTotal += item.price * item.qty;
-
-    const isCouture = (item.name || "").toLowerCase() === "couture";
-
-if (!wholesaleMode && !item.wholesale && !isCouture) {
-  if (!promoPeriodActive && item.basePrice === 8000) promo8000Qty += item.qty;
-
-  if (
-    item.basePrice === 3000 &&
-    item.name &&
-    item.name.toLowerCase().includes("thiouraye")
-  ) {
-    thiourayeQty += item.qty;
-  }
-}
   });
 
-  let promoDiscount = 0;
-  if (!wholesaleMode) {
-    if (!promoPeriodActive) promoDiscount += Math.floor(promo8000Qty / 2) * 1000;
-    promoDiscount += Math.floor(thiourayeQty / 2) * 1000;
-  }
+  // ✅ règles de remise par quantité réglées dans Pro → Promos & remises (ex : 2 à 15 000 F)
+  const regles = wholesaleMode ? { total: 0, detail: [] } : calculerReglesRemise(cart);
+  let promoDiscount = regles.total;
+  let reglesDetail = regles.detail;
 
   const discountInput = document.getElementById("cart-discount");
   let manualDiscount = 0;
@@ -1013,6 +931,7 @@ if (!wholesaleMode && !item.wholesale && !isCouture) {
     if (client && isClientBirthdaySoon(client)) {
       isBirthdayClient = true;
       promoDiscount = 0;
+      reglesDetail = [];
       manualDiscount = 0;
       birthdayDiscount = Math.round(baseTotal * 0.3);
     }
@@ -1021,7 +940,7 @@ if (!wholesaleMode && !item.wholesale && !isCouture) {
   let finalTotal = baseTotal - promoDiscount - manualDiscount - birthdayDiscount;
   if (finalTotal < 0) finalTotal = 0;
 
-  return { baseTotal, promoDiscount, manualDiscount, birthdayDiscount, isBirthdayClient, finalTotal };
+  return { baseTotal, promoDiscount, manualDiscount, birthdayDiscount, isBirthdayClient, finalTotal, reglesDetail };
 }
 
 function renderCart() {
@@ -1065,7 +984,8 @@ function renderCart() {
   if (detail) {
     const rem = totals.promoDiscount + totals.manualDiscount + totals.birthdayDiscount;
     detail.textContent = rem > 0
-      ? `Avant remise ${fmt(totals.baseTotal)} F • remise −${fmt(rem)} F${totals.isBirthdayClient ? " (anniversaire −30 %)" : ""}`
+      ? `Avant remise ${fmt(totals.baseTotal)} F • remise −${fmt(rem)} F${totals.isBirthdayClient ? " (anniversaire −30 %)" : ""}` +
+        (totals.reglesDetail.length ? ` (${totals.reglesDetail.map((r) => r.nom).join(", ")})` : "")
       : "";
   }
   updateMonnaie();
@@ -1455,7 +1375,7 @@ function confirmSale() {
     fullDiscountReason += "remise anniversaire -30%";
   } else if (promoDiscount > 0) {
     if (fullDiscountReason) fullDiscountReason += " + ";
-    fullDiscountReason += "promo catalogue";
+    fullDiscountReason += (totals.reglesDetail || []).map((r) => r.nom).join(" + ") || "promo catalogue";
   }
 
   const baseTotal = totals.baseTotal;
@@ -4039,6 +3959,7 @@ function lockPro() {
   applyViewLock("dashboard");
   applyViewLock("b2b");
   applyViewLock("pertes");
+  applyViewLock("promos");
 }
 
 // ✅ Verrou des onglets Produits et Tableau de bord (même code, même déverrouillage)
@@ -5552,7 +5473,8 @@ const PRO_SOUS_ONGLETS = [
   { view: "produits", label: "📦 Produits" },
   { view: "bilan", label: "🩺 Bilan" },
   { view: "coffre", label: "🏦 Coffre" },
-  { view: "pertes", label: "🧪 Testeurs & casse" }
+  { view: "pertes", label: "🧪 Testeurs & casse" },
+  { view: "promos", label: "🏷️ Promos & remises" }
 ];
 
 function renderProSubnav(viewName) {

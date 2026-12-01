@@ -52,10 +52,9 @@
       </div>
 
       <div class="payment-section">
-        <h3>Mode promo & Vente en gros</h3>
-        <button class="secondary-btn" onclick="openPromoModal()">
-          Activer / régler la promo
-        </button>
+        <h3>Promos & vente en gros</h3>
+        <div id="promo-bandeau" class="promo-bandeau"></div>
+        <p class="help-text" style="margin:4px 0 0;">Les promos et les remises « 2 pour… » se règlent dans Pro → 🏷️ Promos &amp; remises.</p>
 
         <label style="display:block; margin-top:8px;">
           <input type="checkbox" id="wholesale-mode" />
@@ -187,60 +186,6 @@
         </label>
       </details>
     </section>
-
-    <!-- ============ POPUP PROMO ============ -->
-    <div
-      id="promo-popup"
-      class="view hidden"
-      style="
-        position: fixed;
-        inset: 0;
-        background: rgba(15, 23, 42, 0.4);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        z-index: 50;
-      "
-    >
-      <div
-        style="
-          background: #ffffff;
-          padding: 16px 18px;
-          border-radius: 12px;
-          max-width: 360px;
-          width: 100%;
-          box-shadow: 0 15px 35px rgba(15, 23, 42, 0.3);
-        "
-      >
-        <h3>Configurer la promo</h3>
-
-        <div class="discount-box">
-          <label>
-            Nouveau prix pour les produits à 8 000 FCFA :
-            <input type="number" id="promo-8000" min="0" />
-          </label>
-          <label>
-            Nouveau prix pour les produits à 5 000 FCFA :
-            <input type="number" id="promo-5000" min="0" />
-          </label>
-          <label>
-            Date de début :
-            <input type="date" id="promo-start" />
-          </label>
-          <label>
-            Date de fin :
-            <input type="date" id="promo-end" />
-          </label>
-        </div>
-
-        <div style="margin-top:10px;">
-          <button class="primary-btn" onclick="savePromo()">Enregistrer</button>
-          <button class="secondary-btn" onclick="closePromoPopup()">
-            Fermer
-          </button>
-        </div>
-      </div>
-    </div>
 
     <!-- ============ VUE VENTES ============ -->
     <section id="view-ventes" class="view hidden">
@@ -1136,6 +1081,40 @@
     </section>
 
     <!-- ============ VUE PRO (protégée par code) ============ -->
+    <!-- ============ PRO → PROMOS & REMISES ============ -->
+    <section id="view-promos" class="view hidden">
+      <h2>Promos &amp; remises</h2>
+      <div id="lock-promos" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour gérer les promos.</p>
+        <form onsubmit="unlockView(event, 'promos')">
+          <input type="password" id="lock-promos-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-promos-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="promos-content" class="hidden">
+        <div class="dashboard-summary" id="promos-kpis"></div>
+        <p class="help-text" id="promos-statut"></p>
+
+        <div id="promo-form" class="payment-section promo-form hidden"></div>
+
+        <div class="promos-entete">
+          <h3>🏷️ Promos (prix réduit entre 2 dates)</h3>
+          <button class="primary-btn" onclick="promoOuvrirForm('promo')">➕ Nouvelle promo</button>
+        </div>
+        <p class="help-text">Le prix réduit s'affiche tout seul en caisse et dans les livraisons pendant les dates choisies.</p>
+        <div id="promos-liste" class="promos-liste"></div>
+
+        <div class="promos-entete">
+          <h3>🛍️ Règles de remise par quantité</h3>
+          <button class="primary-btn" onclick="promoOuvrirForm('regle')">➕ Nouvelle règle</button>
+        </div>
+        <p class="help-text">Ex : 1 à 8 000 F, 2 à 15 000 F. La remise est calculée toute seule dans le panier (pas en vente en gros ni avec la remise anniversaire).</p>
+        <div id="regles-liste" class="promos-liste"></div>
+      </div>
+    </section>
+
     <!-- ============ PRO → TESTEURS & CASSE ============ -->
     <section id="view-pertes" class="view hidden">
       <h2>Testeurs &amp; casse</h2>
@@ -1316,6 +1295,7 @@
   <script src="app.js"></script>
   <script src="livraisons.js"></script>
   <script src="b2b.js"></script>
+  <script src="promos.js"></script>
   <script src="live.js"></script>
   <script src="pos80.js"></script>
 
