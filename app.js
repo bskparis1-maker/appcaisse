@@ -353,15 +353,96 @@ function fetchClientsFromSheet() {
 }
 
 // ================== ENVOI VENTE -> SHEETS ==================
-function sendSaleToSheet(sale) {
-  const payload = encodeURIComponent(JSON.stringify({ sale }));
-  const url = `${SHEET_URL}?action=sale&payload=${payload}`;
+// ✅ 02/12 : une vente n'est plus « envoyée en espérant que ça marche ».
+// Elle est gardée sur l'appareil (file d'attente) jusqu'à ce que Google Sheets réponde « enregistrée ».
+// Pas de réponse → nouvel essai automatique. Le serveur reconnaît une vente déjà reçue (saleId) :
+// jamais de doublon. Bandeau jaune tant qu'il reste des ventes à envoyer.
+const VENTES_ATTENTE_KEY = "bsk_ventes_attente";
+const venteFile = { envoi: false, serveurOk: null, recentes: [] }; // recentes : ventes confirmées il y a peu
 
+function venteFileLire() {
+  try { return JSON.parse(localStorage.getItem(VENTES_ATTENTE_KEY) || "[]"); } catch (e) { return []; }
+}
+function venteFileEcrire(L) {
+  try { localStorage.setItem(VENTES_ATTENTE_KEY, JSON.stringify(L)); } catch (e) {}
+}
+
+function sendSaleToSheet(sale) {
+  const L = venteFileLire();
+  if (!L.some((x) => String(x.id) === String(sale.id))) L.push(sale);
+  venteFileEcrire(L);
+  venteAfficherAttente();
+  envoyerVentesEnAttente();
+}
+
+// ancienne méthode (si Code.gs n'a pas encore « ping » : script pas mis à jour)
+function sendSaleAncienneMethode(sale) {
   const iframe = document.createElement("iframe");
   iframe.style.display = "none";
-  iframe.src = url;
+  iframe.src = `${SHEET_URL}?action=sale&payload=${encodeURIComponent(JSON.stringify({ sale }))}`;
   document.body.appendChild(iframe);
-  setTimeout(() => iframe.remove(), 5000);
+  setTimeout(() => iframe.remove(), 15000);
+}
+
+async function envoyerVentesEnAttente() {
+  if (venteFile.envoi) return;
+  let L = venteFileLire();
+  if (!L.length) { venteAfficherAttente(); return; }
+  venteFile.envoi = true;
+  try {
+    // le script Google sait-il confirmer les ventes ?
+    if (venteFile.serveurOk === null) {
+      try {
+        const r = await stockJsonp("ping", null, 20000);
+        venteFile.serveurOk = !!(r && r.ok && Number(r.version) >= 3);
+      } catch (e) { venteFile.envoi = false; setTimeout(envoyerVentesEnAttente, 20000); venteAfficherAttente(true); return; }
+    }
+    if (!venteFile.serveurOk) {
+      // ancien script : on envoie comme avant (sans confirmation possible)
+      L.forEach(sendSaleAncienneMethode);
+      venteFileEcrire([]);
+      return;
+    }
+    for (const sale of L) {
+      let ok = false;
+      try {
+        const r = await stockJsonp("sale", { sale }, 30000);
+        ok = !!(r && r.ok);
+        if (!ok) console.warn("Vente refusée par Google Sheets :", r && r.error);
+      } catch (e) { console.warn("Vente pas encore envoyée :", e.message); }
+      if (!ok) break; // on garde l'ordre : on réessaiera plus tard
+      venteFile.recentes.push({ sale, at: Date.now() });
+      L = venteFileLire().filter((x) => String(x.id) !== String(sale.id));
+      venteFileEcrire(L);
+    }
+  } finally {
+    venteFile.envoi = false;
+    const reste = venteFileLire().length;
+    venteAfficherAttente(reste > 0);
+    if (reste) setTimeout(envoyerVentesEnAttente, 20000);
+  }
+}
+
+function venteAfficherAttente(force) {
+  const n = venteFileLire().length;
+  let el = document.getElementById("ventes-attente");
+  if (!el && n) {
+    el = document.createElement("div");
+    el.id = "ventes-attente";
+    el.className = "stock-alerte ventes-attente";
+    document.body.appendChild(el);
+  }
+  if (!el) return;
+  el.textContent = `⏳ ${n} vente(s) gardée(s) sur cet appareil, pas encore confirmée(s) par Google Sheets (internet ?). Envoi automatique… Ne vide pas le navigateur.`;
+  el.classList.toggle("hidden", !n || (!force && venteFile.envoi));
+}
+
+// ventes pas encore (ou tout juste) dans Google Sheets : ajoutées à la liste pour ne pas « disparaître »
+function ventesLocalesNonRecues(depuisSheets) {
+  const ids = new Set(depuisSheets.map((s) => String(s.saleId || "")).filter(Boolean));
+  venteFile.recentes = venteFile.recentes.filter((x) => Date.now() - x.at < 5 * 60000 && !ids.has(String(x.sale.id)));
+  return venteFileLire().concat(venteFile.recentes.map((x) => x.sale))
+    .filter((v) => !ids.has(String(v.id)));
 }
 
 // ================== VENTES <-> SHEETS ==================
@@ -419,9 +500,13 @@ function fetchSalesFromSheet() {
             clientId: info.clientId || "",
             clientName: info.clientName || "",
             clientPhone: info.clientPhone || "",
-            liveId: info.liveId || "" // ✅ vente rattachée à un live TikTok
+            liveId: info.liveId || "", // ✅ vente rattachée à un live TikTok
+            saleId: info.saleId || ""  // ✅ identifiant donné par l'app (02/12)
           };
         });
+        // ✅ ventes faites sur cet appareil mais pas encore confirmées par Google Sheets
+        sales = sales.concat(ventesLocalesNonRecues(sales));
+        window.ventesChargees = true;
 
         if (debugEl) {
           debugEl.textContent = "Ventes reçues : " + sales.length;
@@ -3169,6 +3254,15 @@ async function deleteSale(saleId) {
   const detail = sale ? ` de ${fmt(sale.total)} FCFA` : "";
   if (!(await requireDeletePassword(`Supprimer définitivement cette vente${detail} ?`))) return;
 
+  // ✅ vente pas encore confirmée par Google Sheets : on la retire seulement de la file de l'appareil
+  if (venteFileLire().some((x) => String(x.id) === String(saleId))) {
+    venteFileEcrire(venteFileLire().filter((x) => String(x.id) !== String(saleId)));
+    sales = (sales || []).filter((s) => String(s.id) !== String(saleId));
+    venteAfficherAttente();
+    updateSalesViewForSelectedDate();
+    return;
+  }
+
   const before = (sales || []).length;
   sales = (sales || []).filter((s) => String(s.id) !== String(saleId));
 
@@ -5474,6 +5568,10 @@ document.addEventListener("DOMContentLoaded", () => {
   setInterval(() => {
     fetchSalesFromSheet();
   }, 30000);
+
+  // ✅ ventes gardées sur l'appareil (pas encore confirmées) : envoyées au démarrage
+  venteAfficherAttente(true);
+  envoyerVentesEnAttente();
 
   // ✅ stock rechargé toutes les 45 s (ventes faites sur un autre appareil)
   setInterval(() => {

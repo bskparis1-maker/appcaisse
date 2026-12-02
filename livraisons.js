@@ -290,73 +290,91 @@ async function livSupprimer(id) {
   catch (e) { alert("⚠️ " + e.message); }
 }
 
-// ✅ Vente + stock + frais du livreur pour une commande livrée (utilisé par « Livrée » et par la réparation)
-function livCreerVenteCaisse(c, { stock = true, date = null, vente = true, depense = true } = {}) {
-  const id = c["ID"];
+// ✅ Vente de la caisse correspondant à une commande (pas encore envoyée)
+function livConstruireVente(c, date = null) {
   const method = livMethod(c["Paiement"]);
-  const lignes = livProduits(c);
+  if (!method) return null; // payé en boutique : pas de nouvelle vente
   const payeur = livPayeur(c);
-  const partClient = Number(c["Frais livraison"]) || 0;
-  const frais = payeur === "boutique" ? partClient : 0;
-  const cout = payeur === "client" ? 0 : livCout(c);
-  let sale = null, expense = null;
+  const frais = payeur === "boutique" ? Number(c["Frais livraison"]) || 0 : 0;
+  const items = livProduits(c).map((l) => {
+    const p = products.find((x) => x.id === Number(l.productId)) || products.find((x) => proKey(x.name) === proKey(l.nom));
+    return { productId: p ? p.id : 0, name: p ? p.name : l.nom, qty: Number(l.qte) || 0, price: Number(l.prix) || 0, lineTotal: (Number(l.prix) || 0) * (Number(l.qte) || 0) };
+  });
+  if (frais > 0) items.push({ productId: 0, name: "Frais de livraison", qty: 1, price: frais, lineTotal: frais });
+  const total = items.reduce((s, i) => s + i.lineTotal, 0);
+  return {
+    id: Date.now(),
+    date: date || new Date().toISOString(),
+    baseTotal: total,
+    total,
+    items,
+    paymentMethod: method,
+    promoDiscount: 0, manualDiscount: 0, birthdayDiscount: 0, discountAmount: 0,
+    discountReason: `Livraison ${c["ID"]}`,
+    clientId: c["ID client"] || "",
+    clientName: c["Client"] || "",
+    clientPhone: c["Téléphone"] || "",
+    wholesale: false,
+    liveId: c["Live ID"] || "" // ✅ vente comptée dans le live où la commande a été prise
+  };
+}
 
-  if (method && vente) {
-    // 1) stock
-    lignes.forEach((l) => {
-      const p = products.find((x) => x.id === Number(l.productId)) || products.find((x) => proKey(x.name) === proKey(l.nom));
-      if (stock && p && !isServiceProduct(p)) p.stock = Math.max(0, (Number(p.stock) || 0) - (Number(l.qte) || 0));
-    });
+// ✅ Livrée (ou vente rattrapée) : vente + statut enregistrés EN UNE SEULE FOIS dans Google Sheets.
+// Si Google Sheets ne répond pas : rien n'est fait, message clair, on peut recommencer sans risque.
+// Ensuite seulement : stock, vente affichée dans la caisse, frais du livreur.
+async function livFinaliser(c, { date = null, stock = true } = {}) {
+  const id = c["ID"];
+  const sale = livConstruireVente(c, date);
+  let r;
+  try {
+    r = await livApi("livrer", { id, sale });
+  } catch (e) {
+    if (/Action inconnue/i.test(e.message)) {
+      alert("⚠️ Le script Google (Code.gs) n'est pas à jour : remplace-le puis « Nouvelle version ». Rien n'a été enregistré.");
+    } else {
+      alert("⚠️ Rien n'a été enregistré (" + e.message + ").\n\nVérifie internet puis appuie de nouveau sur le bouton : il n'y aura pas de doublon.");
+    }
+    return null;
+  }
+
+  let venteAjoutee = false, expense = null;
+  if (sale && !r.venteDeja) {
+    // stock
     if (stock) {
+      livProduits(c).forEach((l) => {
+        const p = products.find((x) => x.id === Number(l.productId)) || products.find((x) => proKey(x.name) === proKey(l.nom));
+        if (p && !isServiceProduct(p)) p.stock = Math.max(0, (Number(p.stock) || 0) - (Number(l.qte) || 0));
+      });
       saveProducts(products);
       sendStockToSheet(products);
     }
-
-    // 2) vente
-    const items = lignes.map((l) => {
-      const p = products.find((x) => x.id === Number(l.productId)) || products.find((x) => proKey(x.name) === proKey(l.nom));
-      return { productId: p ? p.id : 0, name: p ? p.name : l.nom, qty: Number(l.qte) || 0, price: Number(l.prix) || 0, lineTotal: (Number(l.prix) || 0) * (Number(l.qte) || 0) };
-    });
-    if (frais > 0) items.push({ productId: 0, name: "Frais de livraison", qty: 1, price: frais, lineTotal: frais });
-    const total = items.reduce((s, i) => s + i.lineTotal, 0);
-    sale = {
-      id: Date.now(),
-      date: date || new Date().toISOString(),
-      baseTotal: total,
-      total,
-      items,
-      paymentMethod: method,
-      promoDiscount: 0, manualDiscount: 0, birthdayDiscount: 0, discountAmount: 0,
-      discountReason: `Livraison ${id}`,
-      clientId: c["ID client"] || "",
-      clientName: c["Client"] || "",
-      clientPhone: c["Téléphone"] || "",
-      wholesale: false,
-      liveId: c["Live ID"] || "" // ✅ vente comptée dans le live où la commande a été prise
-    };
+    // vente affichée tout de suite (déjà enregistrée dans Sheets par le serveur)
     sales.push(sale);
-    saveSales(sales);
-    sendSaleToSheet(sale);
+    if (typeof venteFile !== "undefined") venteFile.recentes.push({ sale, at: Date.now() });
     lastTicketSale = sale;
+    venteAjoutee = true;
   }
 
-  // 3) frais du livreur, payés avec la caisse
-  if (depense && cout > 0) {
+  // frais du livreur (part de la boutique), une seule fois
+  const payeur = livPayeur(c);
+  const cout = payeur === "client" ? 0 : livCout(c);
+  if (cout > 0 && !c["Dépense caisse"] && !r.etaitLivree) {
     expense = createExpense({
       category: "Transport / livraison",
       motif: `Livraison ${id} – ${c["Client"]}${c["Livreur"] ? " (" + c["Livreur"] + ")" : ""}${payeur === "partage" ? " – part boutique" : ""}`,
       amount: cout,
       source: "caisse"
     });
+    try { await livApi("lier", { id, depense: expense.id }); } catch (e) { console.warn("Lien dépense non enregistré :", e); }
   }
-
-  return { sale, expense };
+  return { r, sale, venteAjoutee, expense };
 }
 
 // ✅ 02/12 : commande « Livrée » dans Google Sheets, mais sans vente en caisse
 // (l'app a été coupée entre « Livrée » et l'enregistrement de la vente : connexion, page fermée…)
 function livVenteManquante(c) {
-  if (!c || c["Statut"] !== "Livrée" || c["Vente caisse"]) return false;
+  if (!c || c["Statut"] !== "Livrée") return false;
+  if (!window.ventesChargees) return false;                         // ventes pas encore chargées
   if (!livMethod(c["Paiement"])) return false;                      // payé en boutique : pas de vente normale
   if (String(c["Livrée le"] || "").slice(0, 10) < "2026-11-23") return false; // avant l'intégration à la caisse
   return !(sales || []).some((s) => String(s.discountReason || "") === `Livraison ${c["ID"]}`);
@@ -367,22 +385,20 @@ async function livReparerVente(id) {
   if (!c || !livVenteManquante(c)) { alert("Cette commande a déjà sa vente."); return livRendre(); }
   if (!stockPret()) return;
   const lignes = livProduits(c);
-  const montant = livMontantBoutique(c);
-  if (!confirm(`Enregistrer la vente de la commande ${id} (${c["Client"]}) ?\n\n• ${fmt(montant)} FCFA en ${formatPaymentMethod(livMethod(c["Paiement"]))}, à la date de livraison (${c["Livrée le"]})\n• ${lignes.map((l) => l.qte + " × " + l.nom).join(", ")}`)) return;
+  if (!confirm(`Enregistrer la vente de la commande ${id} (${c["Client"]}) ?\n\n• ${fmt(livMontantBoutique(c))} FCFA en ${formatPaymentMethod(livMethod(c["Paiement"]))}, à la date de livraison (${c["Livrée le"]})\n• ${lignes.map((l) => l.qte + " × " + l.nom).join(", ")}`)) return;
   const stock = confirm(`Retirer aussi ces produits du stock ?\n\n${lignes.map((l) => l.qte + " × " + l.nom).join("\n")}\n\nOK = oui (conseillé : le stock n'a sûrement pas baissé non plus)\nAnnuler = non (si tu as déjà corrigé le stock à la main)`);
   // date de la livraison (« 2026-12-02 21:21 », heure de Dakar = UTC)
   const m = String(c["Livrée le"] || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
   const date = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])).toISOString() : null;
-  const { sale, expense } = livCreerVenteCaisse(c, { stock, date, depense: !c["Dépense caisse"] });
-  try {
-    await livApi("lier", { id, vente: sale ? sale.id : "", depense: expense ? expense.id : (c["Dépense caisse"] || ""), paye: true });
-  } catch (e) { console.warn("Lien vente/commande non enregistré :", e); }
+  const res = await livFinaliser(c, { date, stock });
+  if (!res) return;
   await livCharger(true);
   updateSalesViewForSelectedDate();
-  renderExpensesTable();
   loadDashboardStats?.();
   refreshProIfVisible();
-  alert(`✅ Vente de ${fmt(sale ? sale.total : 0)} FCFA ajoutée aux ventes du ${m ? m[3] + "/" + m[2] : "jour"}${stock ? " et stock diminué" : ""}.`);
+  alert(res.r.venteDeja
+    ? "✅ La vente était déjà dans Google Sheets : rien n'a été ajouté (pas de doublon)."
+    : `✅ Vente de ${fmt(res.sale.total)} FCFA enregistrée dans Google Sheets (ventes du ${m ? m[3] + "/" + m[2] : "jour"})${stock ? ", stock diminué" : ""}.`);
 }
 
 // ✅ LIVRÉE → vente + stock + frais du livreur
@@ -421,16 +437,10 @@ async function livLivree(id) {
         : (cout > 0 ? `• ${fmt(cout)} FCFA payés au livreur, retirés de la caisse (Frais)` : "• Aucun frais de livreur"));
   if (!confirm(`Commande ${id} livrée à ${c["Client"]} ?\n\n${resume}`)) return;
 
-  try {
-    const r = await livApi("statut", { id, statut: "Livrée" });
-    if (r && r.deja) { alert("Cette commande était déjà marquée livrée (sur un autre appareil)."); return livCharger(true); }
-  } catch (e) { return alert("⚠️ " + e.message); }
-
-  const { sale, expense } = livCreerVenteCaisse(c, { stock: true });
-
-  try {
-    await livApi("lier", { id, vente: sale ? sale.id : "", depense: expense ? expense.id : "", paye: true });
-  } catch (e) { console.warn("Lien vente/commande non enregistré :", e); }
+  const res = await livFinaliser(c, { stock: true });
+  if (!res) return;
+  if (res.r.deja) { alert("Cette commande était déjà livrée avec sa vente (sur un autre appareil)."); return livCharger(true); }
+  const sale = res.sale;
 
   renderProductsForSale();
   updateSalesViewForSelectedDate();
