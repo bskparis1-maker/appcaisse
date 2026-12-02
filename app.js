@@ -383,7 +383,14 @@ function fetchSalesFromSheet() {
             .map((t) => t.trim())
             .filter(Boolean);
 
-          const qtys = String(s.quantities || "")
+          // ✅ 02/12 : « 1, 1, 1 » transformé en date par Google Sheets (ex. 2001-01-01) → jour, mois, année − 2000
+          let qRaw = String(s.quantities ?? "");
+          const qDate = qRaw.match(/^(\d{4})-(\d{2})-(\d{2})T/);
+          if (qDate) {
+            const d = new Date(new Date(qRaw).getTime() + 12 * 3600 * 1000);
+            qRaw = `${d.getUTCDate()}, ${d.getUTCMonth() + 1}, ${d.getUTCFullYear() - 2000}`;
+          }
+          const qtys = qRaw
             .split(",")
             .map((t) => parseInt(t.trim(), 10) || 0);
 

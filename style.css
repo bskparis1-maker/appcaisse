@@ -1528,3 +1528,7 @@ nav .nav-badge.live-direct { font-weight: 700; }
 /* ✅ Lien de la page équipe live */
 .live-lien-equipe { display: flex; gap: 6px; align-items: center; }
 .live-lien-equipe input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 13px; background: #f9fafb; }
+
+/* ✅ Livraison livrée sans vente en caisse */
+.liv-alerte-vente { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; border-radius: 10px; padding: 8px 10px; margin: 6px 0 10px; font-size: 14px; }
+.liv-alerte-vente .primary-btn { margin: 6px 6px 0 0; }

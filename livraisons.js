@@ -193,9 +193,15 @@ function livRendreListe() {
   }).sort((a, b) => String(b["Créée le"]).localeCompare(String(a["Créée le"])));
 
   const box = document.getElementById("liv-liste-cmd");
-  if (!L.length) { box.innerHTML = `<div class="task-empty">Aucune commande ici.</div>`; return; }
+  // ✅ commandes livrées dont la vente manque : signalées en haut, quel que soit le filtre
+  const manquantes = liv.commandes.filter(livVenteManquante);
+  const alerte = manquantes.length
+    ? `<div class="liv-alerte-vente">⚠️ <strong>${manquantes.length} commande(s) livrée(s) sans vente dans la caisse</strong> : ${manquantes.map((c) => proEscape(c["ID"]) + " (" + proEscape(c["Client"]) + ")").join(", ")}.
+        ${manquantes.map((c) => `<button class="primary-btn small-btn" onclick="livReparerVente(${livJs(c["ID"])})">➕ ${proEscape(c["ID"])}</button>`).join(" ")}</div>`
+    : "";
+  if (!L.length) { box.innerHTML = alerte + `<div class="task-empty">Aucune commande ici.</div>`; return; }
 
-  box.innerHTML = L.map((c) => {
+  box.innerHTML = alerte + L.map((c) => {
     const k = LIV_CLS[c["Statut"]] || "attente";
     const livree = c["Statut"] === "Livrée";
     const prods = livProduits(c).map((p) => `${p.qte} × ${proEscape(p.nom)}`).join(", ");
@@ -205,7 +211,10 @@ function livRendreListe() {
       .map((s) => `<option ${s === c["Statut"] ? "selected" : ""}>${s}</option>`).join("");
     const livs = `<option value="">— Livreur —</option>` + liv.livreurs.map((l) =>
       `<option ${l["Nom"] === c["Livreur"] ? "selected" : ""}>${proEscape(l["Nom"])}</option>`).join("");
-    const caisse = livree
+    const caisse = livree && livVenteManquante(c)
+      ? `<div class="liv-alerte-vente">⚠️ <strong>Livrée, mais la vente n'a pas été enregistrée dans la caisse</strong> (connexion coupée au moment de « Livrée » ?).
+          <button class="primary-btn small-btn" onclick="livReparerVente(${id})">➕ Enregistrer la vente maintenant</button></div>`
+      : livree
       ? `<div class="help-text">✅ Comptée en caisse${c["Vente caisse"] ? ` : ${fmt(livMontantBoutique(c))} F` : " (paiement déjà fait en boutique)"}${livPayeur(c) !== "client" && livCout(c) > 0 ? ` • livreur ${fmt(livCout(c))} F dans Frais` : ""}</div>`
       : "";
     return `
@@ -281,6 +290,101 @@ async function livSupprimer(id) {
   catch (e) { alert("⚠️ " + e.message); }
 }
 
+// ✅ Vente + stock + frais du livreur pour une commande livrée (utilisé par « Livrée » et par la réparation)
+function livCreerVenteCaisse(c, { stock = true, date = null, vente = true, depense = true } = {}) {
+  const id = c["ID"];
+  const method = livMethod(c["Paiement"]);
+  const lignes = livProduits(c);
+  const payeur = livPayeur(c);
+  const partClient = Number(c["Frais livraison"]) || 0;
+  const frais = payeur === "boutique" ? partClient : 0;
+  const cout = payeur === "client" ? 0 : livCout(c);
+  let sale = null, expense = null;
+
+  if (method && vente) {
+    // 1) stock
+    lignes.forEach((l) => {
+      const p = products.find((x) => x.id === Number(l.productId)) || products.find((x) => proKey(x.name) === proKey(l.nom));
+      if (stock && p && !isServiceProduct(p)) p.stock = Math.max(0, (Number(p.stock) || 0) - (Number(l.qte) || 0));
+    });
+    if (stock) {
+      saveProducts(products);
+      sendStockToSheet(products);
+    }
+
+    // 2) vente
+    const items = lignes.map((l) => {
+      const p = products.find((x) => x.id === Number(l.productId)) || products.find((x) => proKey(x.name) === proKey(l.nom));
+      return { productId: p ? p.id : 0, name: p ? p.name : l.nom, qty: Number(l.qte) || 0, price: Number(l.prix) || 0, lineTotal: (Number(l.prix) || 0) * (Number(l.qte) || 0) };
+    });
+    if (frais > 0) items.push({ productId: 0, name: "Frais de livraison", qty: 1, price: frais, lineTotal: frais });
+    const total = items.reduce((s, i) => s + i.lineTotal, 0);
+    sale = {
+      id: Date.now(),
+      date: date || new Date().toISOString(),
+      baseTotal: total,
+      total,
+      items,
+      paymentMethod: method,
+      promoDiscount: 0, manualDiscount: 0, birthdayDiscount: 0, discountAmount: 0,
+      discountReason: `Livraison ${id}`,
+      clientId: c["ID client"] || "",
+      clientName: c["Client"] || "",
+      clientPhone: c["Téléphone"] || "",
+      wholesale: false,
+      liveId: c["Live ID"] || "" // ✅ vente comptée dans le live où la commande a été prise
+    };
+    sales.push(sale);
+    saveSales(sales);
+    sendSaleToSheet(sale);
+    lastTicketSale = sale;
+  }
+
+  // 3) frais du livreur, payés avec la caisse
+  if (depense && cout > 0) {
+    expense = createExpense({
+      category: "Transport / livraison",
+      motif: `Livraison ${id} – ${c["Client"]}${c["Livreur"] ? " (" + c["Livreur"] + ")" : ""}${payeur === "partage" ? " – part boutique" : ""}`,
+      amount: cout,
+      source: "caisse"
+    });
+  }
+
+  return { sale, expense };
+}
+
+// ✅ 02/12 : commande « Livrée » dans Google Sheets, mais sans vente en caisse
+// (l'app a été coupée entre « Livrée » et l'enregistrement de la vente : connexion, page fermée…)
+function livVenteManquante(c) {
+  if (!c || c["Statut"] !== "Livrée" || c["Vente caisse"]) return false;
+  if (!livMethod(c["Paiement"])) return false;                      // payé en boutique : pas de vente normale
+  if (String(c["Livrée le"] || "").slice(0, 10) < "2026-11-23") return false; // avant l'intégration à la caisse
+  return !(sales || []).some((s) => String(s.discountReason || "") === `Livraison ${c["ID"]}`);
+}
+
+async function livReparerVente(id) {
+  const c = livParId(id);
+  if (!c || !livVenteManquante(c)) { alert("Cette commande a déjà sa vente."); return livRendre(); }
+  if (!stockPret()) return;
+  const lignes = livProduits(c);
+  const montant = livMontantBoutique(c);
+  if (!confirm(`Enregistrer la vente de la commande ${id} (${c["Client"]}) ?\n\n• ${fmt(montant)} FCFA en ${formatPaymentMethod(livMethod(c["Paiement"]))}, à la date de livraison (${c["Livrée le"]})\n• ${lignes.map((l) => l.qte + " × " + l.nom).join(", ")}`)) return;
+  const stock = confirm(`Retirer aussi ces produits du stock ?\n\n${lignes.map((l) => l.qte + " × " + l.nom).join("\n")}\n\nOK = oui (conseillé : le stock n'a sûrement pas baissé non plus)\nAnnuler = non (si tu as déjà corrigé le stock à la main)`);
+  // date de la livraison (« 2026-12-02 21:21 », heure de Dakar = UTC)
+  const m = String(c["Livrée le"] || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  const date = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])).toISOString() : null;
+  const { sale, expense } = livCreerVenteCaisse(c, { stock, date, depense: !c["Dépense caisse"] });
+  try {
+    await livApi("lier", { id, vente: sale ? sale.id : "", depense: expense ? expense.id : (c["Dépense caisse"] || ""), paye: true });
+  } catch (e) { console.warn("Lien vente/commande non enregistré :", e); }
+  await livCharger(true);
+  updateSalesViewForSelectedDate();
+  renderExpensesTable();
+  loadDashboardStats?.();
+  refreshProIfVisible();
+  alert(`✅ Vente de ${fmt(sale ? sale.total : 0)} FCFA ajoutée aux ventes du ${m ? m[3] + "/" + m[2] : "jour"}${stock ? " et stock diminué" : ""}.`);
+}
+
 // ✅ LIVRÉE → vente + stock + frais du livreur
 async function livLivree(id) {
   const c = livParId(id);
@@ -322,54 +426,7 @@ async function livLivree(id) {
     if (r && r.deja) { alert("Cette commande était déjà marquée livrée (sur un autre appareil)."); return livCharger(true); }
   } catch (e) { return alert("⚠️ " + e.message); }
 
-  let sale = null, expense = null;
-
-  if (method) {
-    // 1) stock
-    lignes.forEach((l) => {
-      const p = products.find((x) => x.id === Number(l.productId)) || products.find((x) => proKey(x.name) === proKey(l.nom));
-      if (p && !isServiceProduct(p)) p.stock = Math.max(0, (Number(p.stock) || 0) - (Number(l.qte) || 0));
-    });
-    saveProducts(products);
-    sendStockToSheet(products);
-
-    // 2) vente
-    const items = lignes.map((l) => {
-      const p = products.find((x) => x.id === Number(l.productId)) || products.find((x) => proKey(x.name) === proKey(l.nom));
-      return { productId: p ? p.id : 0, name: p ? p.name : l.nom, qty: Number(l.qte) || 0, price: Number(l.prix) || 0, lineTotal: (Number(l.prix) || 0) * (Number(l.qte) || 0) };
-    });
-    if (frais > 0) items.push({ productId: 0, name: "Frais de livraison", qty: 1, price: frais, lineTotal: frais });
-    const total = items.reduce((s, i) => s + i.lineTotal, 0);
-    sale = {
-      id: Date.now(),
-      date: new Date().toISOString(),
-      baseTotal: total,
-      total,
-      items,
-      paymentMethod: method,
-      promoDiscount: 0, manualDiscount: 0, birthdayDiscount: 0, discountAmount: 0,
-      discountReason: `Livraison ${id}`,
-      clientId: c["ID client"] || "",
-      clientName: c["Client"] || "",
-      clientPhone: c["Téléphone"] || "",
-      wholesale: false,
-      liveId: c["Live ID"] || "" // ✅ vente comptée dans le live où la commande a été prise
-    };
-    sales.push(sale);
-    saveSales(sales);
-    sendSaleToSheet(sale);
-    lastTicketSale = sale;
-  }
-
-  // 3) frais du livreur, payés avec la caisse
-  if (cout > 0) {
-    expense = createExpense({
-      category: "Transport / livraison",
-      motif: `Livraison ${id} – ${c["Client"]}${c["Livreur"] ? " (" + c["Livreur"] + ")" : ""}${payeur === "partage" ? " – part boutique" : ""}`,
-      amount: cout,
-      source: "caisse"
-    });
-  }
+  const { sale, expense } = livCreerVenteCaisse(c, { stock: true });
 
   try {
     await livApi("lier", { id, vente: sale ? sale.id : "", depense: expense ? expense.id : "", paye: true });
