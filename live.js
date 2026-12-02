@@ -118,9 +118,50 @@ const liveObjectifAtteint = (l) => l["Likes"] !== "" && liveNum(l["Likes"]) >= l
 const liveCommandesDispo = () => (typeof liv !== "undefined" && Array.isArray(liv.commandes)) ? liv.commandes : [];
 const liveMontantCommande = (c) => (typeof livMontantBoutique === "function" ? livMontantBoutique(c) : liveNum(c["Sous-total"]));
 
+// ✅ 02/12 : toute commande de source « Live » compte pour les liveuses, même sans live démarré.
+// Elle va dans son live si on l'a choisi, sinon dans « hors live » (comptée dans le mois de la livraison).
+const LIVE_HORS = "HORS-LIVE";
+function liveYmd(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso || "").slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+// index reconstruit à chaque calcul (rapide) : jamais de données périmées
+let liveIndex = null;
+function liveIndexer(neuf) {
+  if (neuf || !liveIndex) {
+    liveIndex = {
+      cmd: new Map(liveCommandesDispo().map((c) => [String(c["ID"]), c])),
+      venteParDate: new Map((sales || []).map((v) => [String(v.date), v]))
+    };
+  }
+  return liveIndex;
+}
+// live auquel compte une vente : case « vente du live », commande « Live » (avec ou sans live), ou remboursement de l'une d'elles
+function liveIdDeVente(s, profondeur) {
+  if (s.liveId) return String(s.liveId);
+  const raison = String(s.discountReason || "");
+  const m = /^Livraison (CMD-[\w-]+)/.exec(raison);
+  if (m) {
+    const c = liveIndexer().cmd.get(m[1]);
+    if (c && c["Source"] === "Live") return String(c["Live ID"] || "") || LIVE_HORS;
+    return "";
+  }
+  if (!profondeur && typeof isRefundSale === "function" && isRefundSale(s)) {
+    const r = /\[ref:([^\]]+)\]\s*$/.exec(raison);
+    const orig = r && liveIndexer().venteParDate.get(r[1]);
+    if (orig) return liveIdDeVente(orig, 1);
+  }
+  return "";
+}
+const liveCommandeDuLive = (c, id) => c["Source"] === "Live" && (String(c["Live ID"] || "") || LIVE_HORS) === String(id);
+
 // Ce qu'a rapporté un live : vraies ventes (caisse + livraisons livrées − remboursements)
-function liveStats(id) {
-  const ventes = (sales || []).filter((s) => String(s.liveId || "") === String(id));
+// mois (AAAA-MM) : seulement pour « hors live », compté au mois de la vente / de la commande
+function liveStats(id, mois) {
+  liveIndexer(true);
+  const dansMois = (iso) => !mois || liveYmd(iso).slice(0, 7) === mois;
+  const ventes = (sales || []).filter((s) => liveIdDeVente(s) === String(id) && dansMois(s.date));
   const estLivraison = (s) => /^Livraison CMD-/.test(String(s.discountReason || ""));
   const rembourse = (s) => typeof isRefundSale === "function" && isRefundSale(s);
   let ca = 0, cout = 0, caCaisse = 0, caLivraisons = 0, remboursements = 0, nbCaisse = 0, nbLivrees = 0;
@@ -135,7 +176,9 @@ function liveStats(id) {
       cout += liveNum(i.qty) * (getUnitCost(i.name) || 0);
     });
   });
-  const commandes = liveCommandesDispo().filter((c) => String(c["Live ID"] || "") === String(id) && !["Annulée", "Retournée"].includes(c["Statut"]));
+  const commandes = liveCommandesDispo().filter((c) => (liveCommandeDuLive(c, id) || String(c["Live ID"] || "") === String(id)) &&
+    !["Annulée", "Retournée"].includes(c["Statut"]) &&
+    (!mois || String(c["Statut"] === "Livrée" && c["Livrée le"] ? c["Livrée le"] : c["Créée le"]).slice(0, 7) === mois));
   const enAttente = commandes.filter((c) => c["Statut"] !== "Livrée");
   return {
     ca, cout, caCaisse, caLivraisons, remboursements, nbCaisse, nbLivrees,
@@ -177,7 +220,7 @@ function liveOptionsCommande(choisi) {
     const c = liveParId(choisi);
     L.push(c || { ID: choisi, Date: "", Principale: "" });
   }
-  return `<option value="">— Aucun live —</option>` + L.map((l) =>
+  return `<option value="">— Pas de live démarré (compte quand même pour les liveuses) —</option>` + L.map((l) =>
     `<option value="${proEscape(l["ID"])}" ${String(l["ID"]) === String(choisi) ? "selected" : ""}>${l["Statut"] === "En cours" ? "🔴 EN DIRECT • " : ""}${proEscape(l["ID"])}${l["Date"] ? " • " + proEscape(liveJour(l["Date"])) : ""}${l["Principale"] ? " • " + proEscape(l["Principale"]) : ""}</option>`).join("");
 }
 
@@ -633,6 +676,11 @@ function liveCalculMois(mois) {
   const lives = live.lives.filter((l) => String(l["Date"]).slice(0, 7) === mois)
     .sort((a, b) => String(a["Date"]).localeCompare(String(b["Date"])));
   const parLive = lives.map((l) => ({ l, st: liveStats(l["ID"]) }));
+  // ✅ commandes « Live » prises sans live démarré : comptent aussi pour les primes du mois
+  const stHors = liveStats(LIVE_HORS, mois);
+  if (stHors.nbVentesLiees || stHors.nbCommandes) {
+    parLive.push({ l: { ID: LIVE_HORS, Date: mois + "-01", Principale: "", Assistante: "", Likes: "", Statut: "" }, st: stHors, hors: true });
+  }
   const ca = parLive.reduce((s, x) => s + x.st.ca, 0);
   const cout = parLive.reduce((s, x) => s + x.st.cout, 0);
   const attente = parLive.reduce((s, x) => s + x.st.montantAttente, 0);
@@ -688,7 +736,7 @@ function liveRendrePrimes() {
       <div class="breakeven-head"><strong>Vers le prochain million</strong><span>${fmt(r.ca % 1000000)} / 1 000 000 F</span></div>
       <div class="breakeven-bar"><div class="breakeven-fill ${pct >= 100 ? "reached" : ""}" style="width:${pct}%"></div></div>
       <p class="help-text">Encore <strong>${fmt(r.resteProchainMillion)} FCFA</strong> de ventes du live pour la prochaine prime de ${fmt(liveR("primeParMillion"))} F.
-        Seules les ventes <strong>encaissées</strong> comptent (commandes livrées, ventes caisse cochées « live », moins les remboursements). Les primes repartent de zéro chaque mois.</p>
+        Seules les ventes <strong>encaissées</strong> comptent (commandes de source « Live » livrées, même sans live démarré, ventes caisse cochées « live », moins les remboursements). Les primes repartent de zéro chaque mois.</p>
     </div>
 
     <h3>📈 Le live est-il rentable ?</h3>
@@ -705,7 +753,13 @@ function liveRendrePrimes() {
     <h3>Détail par live</h3>
     <table class="cards-mobile">
       <thead><tr><th>Date</th><th>Équipe</th><th>Likes</th><th>Gagnants</th><th>Commandes</th><th>Ventes</th><th>À livrer</th></tr></thead>
-      <tbody>${r.parLive.length ? r.parLive.map(({ l, st }) => `<tr>
+      <tbody>${r.parLive.length ? r.parLive.map(({ l, st, hors }) => hors ? `<tr>
+        <td data-label="Date"><strong>📦 Commandes « Live » sans live démarré</strong><br><small class="help-text">tout le mois</small></td>
+        <td data-label="Équipe">—</td><td data-label="Likes">—</td><td data-label="Gagnants">—</td>
+        <td data-label="Commandes">${st.nbCommandes}</td>
+        <td data-label="Ventes"><strong>${fmt(st.ca)} F</strong>${st.remboursements ? `<br><small class="text-neg">dont −${fmt(st.remboursements)} remb.</small>` : ""}</td>
+        <td data-label="À livrer">${st.montantAttente ? fmt(st.montantAttente) + " F" : "—"}</td>
+      </tr>` : `<tr>
         <td data-label="Date">${proEscape(liveMaj(liveJour(l["Date"])))}<br><small class="help-text">${proEscape(l["ID"])}</small></td>
         <td data-label="Équipe">${proEscape(l["Principale"])}${l["Assistante"] ? "<br><small>" + proEscape(l["Assistante"]) + "</small>" : ""}</td>
         <td data-label="Likes">${l["Likes"] === "" ? "—" : fmt(l["Likes"]) + (liveNbPaliers(l["Likes"]) ? ` ✅ ×${liveNbPaliers(l["Likes"])}` : "")}</td>

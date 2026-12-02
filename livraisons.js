@@ -761,8 +761,7 @@ async function livEnregistrer() {
   if (!lignes.length) return alert("Ajoute au moins un produit.");
   // ✅ commande du live : rattachée à un live pour le total du live et les primes
   const liveId = liv.source === "Live" ? (document.getElementById("liv-live")?.value || "") : "";
-  if (liv.source === "Live" && !liveId &&
-    !confirm("Aucun live choisi : cette commande ne comptera pas dans les ventes du live ni dans les primes des liveuses.\n\nEnregistrer quand même ?")) return;
+  // (sans live choisi, la commande compte quand même pour les liveuses : « hors live » dans Primes & bilan)
 
   const client = livClientCaisse(nom, tel);
   const commande = {

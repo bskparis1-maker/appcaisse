@@ -193,10 +193,20 @@ async function charger(premier) {
     etat.reglages = l.data.reglages || {};
     document.getElementById("acces").classList.add("hidden");
     document.getElementById("contenu").classList.remove("hidden");
-    // seules les ventes rattachées à un live sont gardées
-    etat.ventes = (v && v.sales || []).map((s) => ({ total: num(s.total), liveId: (s.info || {}).liveId || "", raison: (s.info || {}).discountReason || "" }))
-      .filter((s) => s.liveId);
-    etat.commandes = c && c.ok ? (c.data.commandes || []).filter((x) => x["Live ID"]) : [];
+    // ✅ commandes de source « Live » : comptent pour l'équipe même sans live démarré (« hors live »)
+    etat.commandes = c && c.ok ? (c.data.commandes || []).filter((x) => x["Source"] === "Live" || x["Live ID"]) : [];
+    const cmdLive = new Map(etat.commandes.filter((x) => x["Source"] === "Live").map((x) => [String(x["ID"]), x]));
+    const brutes = (v && v.sales || []).map((s) => ({ date: String(s.date), total: num(s.total), liveId: (s.info || {}).liveId || "", raison: (s.info || {}).discountReason || "" }));
+    const parDate = new Map(brutes.map((s) => [s.date, s]));
+    const liveDe = (s, prof) => {
+      if (s.liveId) return String(s.liveId);
+      const m = /^Livraison (CMD-[\w-]+)/.exec(s.raison);
+      if (m) { const cm = cmdLive.get(m[1]); return cm ? (String(cm["Live ID"] || "") || HORS) : ""; }
+      const r = !prof && (s.total < 0 || s.raison.indexOf("Remboursement") === 0) && /\[ref:([^\]]+)\]\s*$/.exec(s.raison);
+      const o = r && parDate.get(r[1]);
+      return o ? liveDe(o, 1) : "";
+    };
+    etat.ventes = brutes.map((s) => ({ ...s, liveId: liveDe(s) })).filter((s) => s.liveId);
     document.getElementById("etat").textContent = "☁️ Mis à jour à " + new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + " • actualisation automatique";
   } catch (e) {
     if (!etat.role) { etat.charge = false; return montrerAcces("⚠️ " + (e.message === "réseau" || e.message === "pas de réponse" ? "Pas de connexion. Réessaie dans un instant." : e.message)); }
@@ -207,10 +217,15 @@ async function charger(premier) {
 }
 
 // ventes encaissées d'un live (caisse + livraisons livrées − remboursements) et commandes pas encore livrées
-function stats(id) {
-  const V = etat.ventes.filter((s) => String(s.liveId) === String(id));
+const HORS = "HORS-LIVE";
+const ymdLocal = (iso) => { const d = new Date(iso); return isNaN(d.getTime()) ? String(iso || "").slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+// mois (AAAA-MM) : seulement pour « hors live »
+function stats(id, mois) {
+  const V = etat.ventes.filter((s) => String(s.liveId) === String(id) && (!mois || ymdLocal(s.date).slice(0, 7) === mois));
   const ca = V.reduce((s, x) => s + x.total, 0);
-  const cmd = etat.commandes.filter((c) => String(c["Live ID"]) === String(id) && !["Annulée", "Retournée"].includes(c["Statut"]));
+  const liveDeCmd = (c) => String(c["Live ID"] || "") || (c["Source"] === "Live" ? HORS : "");
+  const cmd = etat.commandes.filter((c) => liveDeCmd(c) === String(id) && !["Annulée", "Retournée"].includes(c["Statut"]) &&
+    (!mois || String(c["Statut"] === "Livrée" && c["Livrée le"] ? c["Livrée le"] : c["Créée le"]).slice(0, 7) === mois));
   const attente = cmd.filter((c) => c["Statut"] !== "Livrée");
   const montantCmd = (c) => ["client", "partage"].includes(c["Livreur payé par"]) ? num(c["Sous-total"]) : num(c["Total"]);
   return {
@@ -232,6 +247,8 @@ const prenom = (n) => String(n || "").trim().split(/\s+/)[0] || "";
 function calculMois(ym) {
   const lives = etat.lives.filter((l) => String(l["Date"]).slice(0, 7) === ym).sort((a, b) => String(b["Début"] || b["Date"]).localeCompare(String(a["Début"] || a["Date"])));
   const par = lives.map((l) => ({ l, st: stats(l["ID"]) }));
+  const stHors = stats(HORS, ym);
+  if (stHors.ca || stHors.nbCommandes) par.push({ l: { ID: HORS, Date: ym + "-01", Likes: "", Principale: "", Assistante: "" }, st: stHors, hors: true });
   const ca = par.reduce((s, x) => s + x.st.ca, 0);
   const attente = par.reduce((s, x) => s + x.st.montantAttente, 0);
   const millions = Math.max(0, Math.floor(ca / 1000000));
@@ -240,7 +257,7 @@ function calculMois(ym) {
   // part arrondie comme dans l'app (principale arrondie, l'assistante a le reste)
   const pP = Math.round((prime * (etat.role === "principale" ? part : 100 - part)) / 100);
   const maPrime = etat.role === "principale" ? pP : prime - pP;
-  const meilleur = par.slice().sort((a, b) => b.st.ca - a.st.ca)[0];
+  const meilleur = par.filter((x) => !x.hors).sort((a, b) => b.st.ca - a.st.ca)[0];
   return { lives, par, ca, attente, millions, prime, maPrime, part, meilleur,
     likes: lives.reduce((s, l) => s + num(l["Likes"]), 0),
     nbPaliers: lives.reduce((s, l) => s + paliers(l["Likes"]), 0),
@@ -303,7 +320,11 @@ function afficher() {
   document.getElementById("regle").innerHTML = `Règle : <strong>${fmt(R("primeParMillion"))} F</strong> de prime d'équipe par tranche complète d'un million vendu pendant les lives du mois, dont <strong>${r.part} %</strong> pour toi.
     Seules les ventes <strong>encaissées</strong> comptent (ventes caisse du live + commandes livrées, moins les remboursements). Les compteurs repartent de zéro chaque mois.`;
 
-  document.getElementById("lives").innerHTML = r.par.length ? r.par.map(({ l, st }) => {
+  document.getElementById("lives").innerHTML = r.par.length ? r.par.map(({ l, st, hors }) => {
+    if (hors) return `<div class="live">
+      <div><div class="jour">📦 Commandes « Live » sans live démarré</div><div class="det">prises en dehors d'un live démarré dans l'app : elles comptent aussi</div></div>
+      <div class="montant">${fmt(st.ca)} F<small>${st.nbCommandes} commande(s)</small>${st.nbAttente ? `<small>⏳ ${fmt(st.montantAttente)} F à livrer</small>` : ""}</div>
+    </div>`;
     const G = gagnants(l);
     const n = paliers(l["Likes"]);
     return `<div class="live">
