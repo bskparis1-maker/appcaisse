@@ -1117,6 +1117,21 @@
     </section>
 
     <!-- ============ PRO → TESTEURS & CASSE ============ -->
+    <!-- ✅ 03/12 : statistiques de la boutique (Pro) -->
+    <section id="view-stats" class="view hidden">
+      <h2>Statistiques de la boutique</h2>
+      <div id="lock-stats" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour voir les statistiques.</p>
+        <form onsubmit="unlockView(event, 'stats')">
+          <input type="password" id="lock-stats-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-stats-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="stats-content" class="hidden"></div>
+    </section>
+
     <!-- ✅ 03/12 : bénéfice en direct (Pro) -->
     <section id="view-benefice" class="view hidden">
       <h2>Bénéfice en direct</h2>
@@ -1313,6 +1328,7 @@
   <script src="b2b.js"></script>
   <script src="promos.js"></script>
   <script src="live.js"></script>
+  <script src="stats.js"></script>
   <script src="pos80.js"></script>
 
 

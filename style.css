@@ -1532,3 +1532,8 @@ nav .nav-badge.live-direct { font-weight: 700; }
 /* ✅ Livraison livrée sans vente en caisse */
 .liv-alerte-vente { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; border-radius: 10px; padding: 8px 10px; margin: 6px 0 10px; font-size: 14px; }
 .liv-alerte-vente .primary-btn { margin: 6px 6px 0 0; }
+
+/* ✅ 03/12 : boutons de période (Bénéfice en direct, Statistiques) */
+.stats-periodes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.stats-periodes button { width: auto !important; margin: 0 !important; }
+.stats-periodes .help-text { margin: 0 0 0 4px; }

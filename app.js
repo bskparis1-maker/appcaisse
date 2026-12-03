@@ -652,6 +652,10 @@ function showView(viewName) {
     renderClientSelect();
     renderCaisseBox();
     renderTesteurPanel();
+  } else if (viewName === "stats") {
+    if (!applyViewLock("stats")) return;
+    statsRenderStatsLivChargé = false; // recharge les commandes à chaque ouverture
+    renderStatsView();
   } else if (viewName === "benefice") {
     if (!applyViewLock("benefice")) return;
     renderBeneficeView();
@@ -4076,6 +4080,7 @@ function lockPro() {
   applyViewLock("pertes");
   applyViewLock("promos");
   applyViewLock("benefice");
+  applyViewLock("stats");
 }
 
 // ✅ Verrou des onglets Produits et Tableau de bord (même code, même déverrouillage)
@@ -5591,6 +5596,7 @@ document.addEventListener("DOMContentLoaded", () => {
 const PRO_SOUS_ONGLETS = [
   { view: "pro", label: "💰 Résultat" },
   { view: "benefice", label: "⚡ Bénéfice en direct" },
+  { view: "stats", label: "📈 Statistiques" },
   { view: "dashboard", label: "📊 Tableau de bord" },
   { view: "produits", label: "📦 Produits" },
   { view: "bilan", label: "🩺 Bilan" },
@@ -5985,7 +5991,7 @@ function renderBeneficeView() {
     `<div class="card ${cls}"><div class="label">${label}</div><div class="value">${valeur}</div>${sous ? `<div class="sub">${sous}</div>` : ""}</div>`;
 
   box.innerHTML = `
-    <div class="dashboard-filters" style="margin-bottom:10px;">
+    <div class="stats-periodes">
       ${["day", "week", "month"].map((p) => `<button type="button" class="${p === beneficePeriode ? "primary-btn" : "secondary-btn"} small-btn" onclick="beneficeChoisir('${p}')">${{ day: "Aujourd'hui", week: "Semaine", month: "Mois" }[p]}</button>`).join(" ")}
       <span class="help-text" style="margin-left:8px;">🔄 Actualisé à ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })} • mise à jour automatique</span>
     </div>
