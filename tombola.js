@@ -135,11 +135,13 @@ function tombolaApresVente(sale) {
 // numéros d'une vente (pour imprimer / réimprimer)
 function tombolaDeVente(sale) {
   if (!sale) return null;
-  const id = String(sale.id);
-  const loc = tombolaLireJson(TOMBOLA_VENTES_KEY, {})[id];
+  // ✅ vente rechargée depuis Google Sheets : l'identifiant de l'app est dans saleId
+  const ids = [sale.saleId, sale.id].filter((x) => x !== undefined && x !== null && x !== "").map(String);
+  const carte = tombolaLireJson(TOMBOLA_VENTES_KEY, {});
+  const loc = ids.map((i) => carte[i]).find(Boolean);
   let tId = loc && loc.tombola, numeros = loc && loc.numeros;
   if (!numeros) {
-    const L = tomb.tickets.filter((x) => x.vente === id);
+    const L = tomb.tickets.filter((x) => ids.includes(String(x.vente)));
     if (L.length) { tId = L[0].tombola; numeros = L.map((x) => x.numero).sort((a, b) => a - b); }
   }
   if (!numeros || !numeros.length) return null;
@@ -206,6 +208,8 @@ function tombolaBandeau() {
 // =====================================================================
 function tombolaRendreSiVisible() {
   if (!document.getElementById("view-tombola")?.classList.contains("hidden") && isProUnlocked()) renderTombolaView();
+  // ✅ onglet Ventes ouvert : affiche les boutons « 🎟️ Tombola » dès que les numéros sont connus
+  if (!document.getElementById("view-ventes")?.classList.contains("hidden") && typeof updateSalesViewForSelectedDate === "function") updateSalesViewForSelectedDate();
 }
 
 function renderTombolaView() {
@@ -379,6 +383,14 @@ async function tombolaDonnerManuel() {
   if (confirm(`✅ ${numeros.length > 1 ? "Numéros" : "Numéro"} ${numeros.map(tombolaNum).join(", ")} pour ${client}.\n\nImprimer le ticket tombola ?`)) {
     tombolaImprimerSeul({ nom: t.nom, lot: t.lot, tirage: t.tirage, numeros, client });
   }
+}
+
+// ✅ réimprimer le ticket tombola d'une vente (onglet Ventes)
+function tombolaReimprimerVente(idVente) {
+  const sale = (sales || []).find((s) => String(s.id) === String(idVente));
+  const o = tombolaDeVente(sale);
+  if (!o) return alert("Pas de ticket de tombola pour cette vente.");
+  tombolaImprimerSeul(o);
 }
 
 // réimprimer le ticket tombola d'un numéro (avec les autres numéros du même achat)

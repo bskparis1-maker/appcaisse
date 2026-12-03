@@ -1549,3 +1549,14 @@ nav .nav-badge.live-direct { font-weight: 700; }
 .liv-filtre-date select { width: auto; }
 .liv-filtre-date button { width: auto !important; margin: 0 !important; }
 .liv-resume-date { margin: 6px 0 10px; font-weight: 600; }
+
+/* ✅ 03/12 : détail des achats d'un client */
+.client-achat { border: 1px solid #e5e7eb; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; background: #fff; }
+.client-achat.remb { background: #fef2f2; border-color: #fecaca; }
+.client-achat-tete { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 14px; margin-bottom: 4px; }
+.client-achat-tete span { color: #6b7280; font-size: 13px; }
+.client-achat-ligne { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.client-achat-ligne.small { font-size: 13px; color: #6b7280; }
+.client-achat-ligne.total { font-weight: 700; border-top: 1px dashed #e5e7eb; margin-top: 4px; padding-top: 4px; }
+.client-achat-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.client-achat-btns button { width: auto !important; margin: 0 !important; }

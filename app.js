@@ -2814,7 +2814,7 @@ function renderRelances() {
         : anniv ? `<br><small class="help-text">🎂 ${formatBirthdateShort(c.birthdate)} (${joursAvantAnniversaire(c) === 0 ? "aujourd'hui" : "dans " + joursAvantAnniversaire(c) + " j"})</small>`
         : st.achats > 1 ? `<br><small class="help-text">panier ${fmt(st.panier)}</small>` : ""}</td>
       <td>${sat && st.heuresDepuis !== null ? (st.heuresDepuis < 24 ? `il y a ${Math.max(1, Math.round(st.heuresDepuis))} h` : joursTexte(st.joursDepuis)) : joursTexte(st.joursDepuis)}</td>
-      <td>${relance}<button class="small-btn" onclick="openClientPopup('${c.id}')">Détails</button>
+      <td>${relance}<button class="small-btn" onclick="openClientPopup('${c.id}')">📋 Détail des achats</button>
         ${wa ? `<button class="small-btn" onclick="relancerClient('${c.id}')">💬 WhatsApp</button>` : `<small class="help-text">pas de numéro</small>`}</td>
     </tr>`;
   }).join("") + (list.length > max ? `<tr><td colspan="7" class="help-text">… et ${list.length - max} autres : utilise la recherche.</td></tr>` : "");
@@ -2920,36 +2920,132 @@ function openClientPopup(clientId) {
         ? `<button class="secondary-btn small-btn" onclick="window.open('https://wa.me/221${clientPhoneKey(c.phone)}','_blank')">💬 Écrire sur WhatsApp</button>` : "");
   }
 
-  const historySales = (sales || [])
-    .filter((s) => String(s.clientId) === String(clientId))
-    .sort((a, b) => new Date(b.date) - new Date(a.date));
-
-  if (historySales.length === 0) {
-    historyDiv.textContent = "Aucun achat pour ce client.";
-  } else {
-    historySales.forEach((s) => {
-      const div = document.createElement("div");
-      div.style.marginBottom = "10px";
-      const dateStr = new Date(s.date).toLocaleString("fr-FR");
-
-      div.innerHTML = `
-        <div><strong>${dateStr}</strong></div>
-        <div>Montant : ${Number(s.total) || 0} FCFA</div>
-        <div>Paiement : ${s.paymentMethod || "-"}</div>
-        ${
-          (Number(s.discountAmount) || 0) > 0
-            ? `<div>Remise : -${Number(s.discountAmount)} FCFA (${s.discountReason || "—"})</div>`
-            : ""
-        }
-        <div>Produits :</div>
-        <ul>${(s.items || []).map((i) => `<li>${i.name} × ${i.qty}</li>`).join("")}</ul>
-        <hr>
-      `;
-      historyDiv.appendChild(div);
-    });
-  }
-
+  // ✅ 03/12 : détail complet des achats (boutique + livraisons, par fiche OU par téléphone)
+  historyDiv.innerHTML = clientDetailAchatsHtml(c);
   modal.classList.remove("hidden");
+}
+
+// ---------- ✅ Détail des achats d'un client (03/12) ----------
+function clientAchats(c) {
+  const k = clientPhoneKey(c.phone);
+  const idx = getClientIndex();
+  const vus = new Set();
+  return (idx.byId[String(c.id)] || []).concat(k.length >= 9 ? idx.byPhone[k] || [] : [])
+    .filter((s) => { const id = String(s.saleId || s.id); if (vus.has(id)) return false; vus.add(id); return true; })
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+}
+
+function clientDetailAchatsHtml(c) {
+  const esc = proEscape;
+  const A = clientAchats(c);
+  const achats = A.filter((s) => !isRefundSale(s));
+  const rembourse = A.filter(isRefundSale).reduce((t, s) => t + Math.abs(Number(s.total) || 0), 0);
+  const total = achats.reduce((t, s) => t + (Number(s.total) || 0), 0);
+  const k = clientPhoneKey(c.phone);
+  const cmds = typeof liv !== "undefined" && k.length >= 9 ? (liv.commandes || []).filter((l) => clientPhoneKey(l["Téléphone"]) === k) : [];
+  const cmdEnCours = cmds.filter((l) => typeof LIV_ACTIFS !== "undefined" && LIV_ACTIFS.includes(l["Statut"]));
+  const credit = (credits || []).filter((cr) => cr.status !== "closed" && cr.status !== "paid" && (Number(cr.amountDue) || 0) > 0 &&
+    (clientPhoneKey(cr.phone) === k && k.length >= 9));
+  const du = credit.reduce((t, cr) => t + (Number(cr.amountDue) || 0), 0);
+
+  // produits préférés
+  const prod = new Map();
+  achats.forEach((s) => (s.items || []).forEach((i) => {
+    if (!i.name || PRO_NON_PRODUCT_ITEMS.includes(proKey(i.name))) return;
+    const key = proKey(i.name);
+    const p = prod.get(key) || { nom: i.name, qte: 0 };
+    p.qte += Number(i.qty) || 0; prod.set(key, p);
+  }));
+  const top = [...prod.values()].sort((a, b) => b.qte - a.qte).slice(0, 5);
+  // fréquence
+  const dates = achats.map((s) => new Date(s.date).getTime()).filter((t) => !isNaN(t)).sort((a, b) => a - b);
+  const freq = dates.length >= 2 ? Math.round((dates[dates.length - 1] - dates[0]) / 86400000 / (dates.length - 1)) : null;
+  const paiements = {};
+  achats.forEach((s) => { const m = formatPaymentMethod(s.paymentMethod); paiements[m] = (paiements[m] || 0) + 1; });
+  const paiementPref = Object.entries(paiements).sort((a, b) => b[1] - a[1])[0];
+  const nbLiv = achats.filter((s) => /^Livraison CMD-/.test(s.discountReason || "")).length;
+
+  const carte = (l, v, sub = "") => `<div class="card"><div class="label">${l}</div><div class="value" style="font-size:18px;">${v}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+  const resume = `
+    <div class="dashboard-summary" style="margin-bottom:10px;">
+      ${carte("Achats", achats.length, achats.length ? `${achats.length - nbLiv} en boutique • ${nbLiv} livré(s)` : "")}
+      ${carte("Total dépensé", fmt(total) + " F", rembourse ? `dont ${fmt(rembourse)} F remboursés` : "")}
+      ${carte("Panier moyen", achats.length ? fmt(Math.round(total / achats.length)) + " F" : "—")}
+      ${carte("Revient", freq !== null ? `tous les ${freq} j` : "—", dates.length ? "1er achat : " + new Date(dates[0]).toLocaleDateString("fr-FR") : "")}
+    </div>
+    ${top.length ? `<div class="help-text" style="margin:0 0 4px;">❤️ <strong>Ses produits préférés :</strong> ${top.map((p) => `${esc(p.nom)} (${p.qte})`).join(", ")}</div>` : ""}
+    ${paiementPref ? `<div class="help-text" style="margin:0 0 4px;">💳 Paie surtout en <strong>${esc(paiementPref[0])}</strong></div>` : ""}
+    ${du ? `<div class="liv-alerte-vente" style="margin:6px 0;">💳 <strong>Crédit en cours : ${fmt(du)} F</strong> à payer</div>` : ""}
+    ${cmdEnCours.length ? `<div class="help-text" style="margin:0 0 4px;">🛵 <strong>${cmdEnCours.length} commande(s) en cours :</strong> ${cmdEnCours.map((l) => `${esc(l["ID"])} (${esc(l["Statut"])}, ${fmt(Number(l["Total"]) || 0)} F)`).join(", ")}</div>` : ""}
+    <div class="cash-actions" style="margin:8px 0;">
+      ${achats.length ? `<button class="secondary-btn small-btn" onclick="clientImprimerReleve('${esc(c.id)}')">🖨️ Imprimer le relevé</button>` : ""}
+      ${achats.length && k.length >= 9 ? `<button class="secondary-btn small-btn" onclick="clientEnvoyerReleve('${esc(c.id)}')">💬 Envoyer le relevé sur WhatsApp</button>` : ""}
+    </div>`;
+
+  if (!A.length) return resume + `<div class="task-empty">Aucun achat pour ce client.</div>`;
+
+  const lignes = A.map((s) => {
+    const remb = isRefundSale(s);
+    const d = new Date(s.date);
+    const quand = isNaN(d.getTime()) ? "" : d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }) + " à " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    const mCmd = /^Livraison (CMD-[\w-]+)/.exec(s.discountReason || "");
+    const canal = remb ? "↩️ Remboursement" : mCmd ? `🛵 Livraison ${esc(mCmd[1])}` : s.wholesale ? "📦 Vente en gros" : "🏪 Boutique";
+    const items = (s.items || []).filter((i) => i.name && !PRO_NON_PRODUCT_ITEMS.includes(proKey(i.name)));
+    const remise = Number(s.discountAmount) || 0;
+    const tb = !remb && typeof tombolaDeVente === "function" ? tombolaDeVente(s) : null;
+    return `<div class="client-achat${remb ? " remb" : ""}">
+      <div class="client-achat-tete"><strong>${quand}</strong><span>${canal}</span></div>
+      ${items.map((i) => `<div class="client-achat-ligne"><span>${esc(i.name)} × ${Math.abs(Number(i.qty) || 0)}</span><span>${Number(i.price) ? fmt(Math.abs(Number(i.qty) || 0) * Number(i.price)) + " F" : ""}</span></div>`).join("")}
+      ${remise > 0 && !remb ? `<div class="client-achat-ligne small"><span>Remise${s.discountReason && !mCmd ? " (" + esc(s.discountReason) + ")" : ""}</span><span>− ${fmt(remise)} F</span></div>` : ""}
+      <div class="client-achat-ligne total"><span>${remb ? "Remboursé" : "Total"} • ${esc(formatPaymentMethod(s.paymentMethod))}</span><span>${fmt(Math.abs(Number(s.total) || 0))} F</span></div>
+      <div class="client-achat-btns">
+        <button class="secondary-btn small-btn" onclick="printSaleTicket('${esc(s.id)}')">🧾 Ticket</button>
+        ${tb ? `<button class="secondary-btn small-btn" onclick="tombolaReimprimerVente('${esc(s.id)}')">🎟️ ${tb.numeros.map(tombolaNum).join(", ")}</button>` : ""}
+      </div>
+    </div>`;
+  }).join("");
+  return resume + lignes;
+}
+
+// relevé d'achats imprimable (ticket 80 mm / POS-80)
+function clientImprimerReleve(clientId) {
+  const c = (clients || []).find((x) => String(x.id) === String(clientId));
+  if (!c) return;
+  const achats = clientAchats(c).filter((s) => !isRefundSale(s)).slice().reverse();
+  const lignes = [];
+  achats.forEach((s) => (s.items || []).forEach((i) => {
+    if (!i.name || PRO_NON_PRODUCT_ITEMS.includes(proKey(i.name))) return;
+    lignes.push({ nom: new Date(s.date).toLocaleDateString("fr-FR") + " – " + i.name, qte: Number(i.qty) || 0, prix: Number(i.price) || 0 });
+  }));
+  const total = achats.reduce((t, s) => t + (Number(s.total) || 0), 0);
+  const brut = lignes.reduce((t, l) => t + l.qte * l.prix, 0);
+  openTicketWindow(buildTicketHtml({
+    titre: "RELEVÉ D'ACHATS",
+    numero: String(c.id).slice(-6),
+    date: new Date().toISOString(),
+    infos: [["Client", c.name], ["Téléphone", c.phone], ["Achats", String(achats.length)],
+      ["Période", achats.length ? new Date(achats[0].date).toLocaleDateString("fr-FR") + " → " + new Date(achats[achats.length - 1].date).toLocaleDateString("fr-FR") : ""]],
+    lignes,
+    recap: brut > total ? [["Prix catalogue", fmt(brut) + " F"], ["Remises", "- " + fmt(brut - total) + " F", "small"]] : [],
+    totalLabel: "TOTAL PAYÉ",
+    total,
+    bloc: ticketFideliteHtml(c.id),
+    pied: `<div class="merci">Merci pour votre fidélité 🧡</div>`
+  }));
+}
+
+// relevé envoyé au client sur WhatsApp (texte)
+function clientEnvoyerReleve(clientId) {
+  const c = (clients || []).find((x) => String(x.id) === String(clientId));
+  if (!c) return;
+  const achats = clientAchats(c).filter((s) => !isRefundSale(s)).slice().reverse();
+  const total = achats.reduce((t, s) => t + (Number(s.total) || 0), 0);
+  const lignes = achats.map((s) => {
+    const items = (s.items || []).filter((i) => i.name && !PRO_NON_PRODUCT_ITEMS.includes(proKey(i.name))).map((i) => `${i.name} x${i.qty}`).join(", ");
+    return `• ${new Date(s.date).toLocaleDateString("fr-FR")} : ${items || "achat"} = ${fmt(s.total)} F`;
+  });
+  const texte = `Bonjour ${c.name || ""} 👋\nVoici le détail de vos achats chez ${BOUTIQUE.nom} :\n\n${lignes.join("\n")}\n\nTotal : ${fmt(total)} F (${achats.length} achat${achats.length > 1 ? "s" : ""})\nMerci pour votre fidélité 🧡`;
+  window.open(`https://wa.me/221${clientPhoneKey(c.phone)}?text=${encodeURIComponent(texte)}`, "_blank");
 }
 
 function closeClientPopup() {
@@ -3111,6 +3207,7 @@ function updateSalesViewForSelectedDate() {
         ${clientLabel}<br>
         <!-- ✅ IMPORTANT: id en string -->
         <button class="secondary-btn" onclick="printSaleTicket('${sale.id}')">🧾 Ticket</button>
+        ${!rembourse && typeof tombolaDeVente === "function" && tombolaDeVente(sale) ? `<button class="secondary-btn" onclick="tombolaReimprimerVente('${sale.id}')" title="Réimprimer le ticket de tombola">🎟️ Tombola ${tombolaDeVente(sale).numeros.map(tombolaNum).join(", ")}</button>` : ""}
         ${resteARembourser > 0 ? `<button class="secondary-btn" onclick="openRefundModal('${sale.id}')">↩️ Rembourser</button>` : ""}
         ${!rembourse && resteARembourser === 0 ? `<small class="help-text">entièrement remboursée</small>` : ""}
         <button class="danger-btn" onclick="deleteSale('${sale.id}')">Supprimer</button>
