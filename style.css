@@ -1541,3 +1541,11 @@ nav .nav-badge.live-direct { font-weight: 700; }
 /* ✅ 03/12 : tombola */
 .tombola-bandeau { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: #fdf2f8; border: 1px dashed #ec4899; font-size: 14px; line-height: 1.4; }
 .badge-ok { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #dcfce7; color: #15803d; font-weight: 600; vertical-align: middle; }
+
+/* ✅ 03/12 : filtre date des livraisons */
+.liv-filtres.liv-filtre-date { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.liv-filtre-date label { display: flex; align-items: center; gap: 4px; font-size: 14px; margin: 0; }
+.liv-filtre-date input[type="date"] { width: auto; }
+.liv-filtre-date select { width: auto; }
+.liv-filtre-date button { width: auto !important; margin: 0 !important; }
+.liv-resume-date { margin: 6px 0 10px; font-weight: 600; }

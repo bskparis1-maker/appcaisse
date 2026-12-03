@@ -179,6 +179,11 @@ function livRendreListe() {
   const q = (document.getElementById("liv-rech").value || "").trim().toLowerCase();
   const fl = document.getElementById("liv-f-livreur").value;
   const fs = document.getElementById("liv-f-source").value;
+  // ✅ filtre date (création, livraison prévue ou date de livraison)
+  const fdType = document.getElementById("liv-f-datetype")?.value || "cree";
+  const fdDu = document.getElementById("liv-f-du")?.value || "";
+  const fdAu = document.getElementById("liv-f-au")?.value || "";
+  document.getElementById("liv-f-date-effacer")?.classList.toggle("hidden", !fdDu && !fdAu);
   livRemplirSelectLivreurs(document.getElementById("liv-f-livreur"), "Tous les livreurs", true);
   livRemplirSelectSources(document.getElementById("liv-f-source"), "Toutes sources");
 
@@ -188,6 +193,12 @@ function livRendreListe() {
     if (fl === "__aucun" && c["Livreur"]) return false;
     if (fl && fl !== "__aucun" && c["Livreur"] !== fl) return false;
     if (fs && c["Source"] !== fs) return false;
+    if (fdDu || fdAu) {
+      const j = livDateDe(c, fdType);
+      if (!j) return false;
+      if (fdDu && j < fdDu) return false;
+      if (fdAu && j > fdAu) return false;
+    }
     if (q && ![c["ID"], c["Client"], c["Téléphone"], c["Adresse"], c["Repère"]].join(" ").toLowerCase().includes(q)) return false;
     return true;
   }).sort((a, b) => String(b["Créée le"]).localeCompare(String(a["Créée le"])));
@@ -199,9 +210,13 @@ function livRendreListe() {
     ? `<div class="liv-alerte-vente">⚠️ <strong>${manquantes.length} commande(s) livrée(s) sans vente dans la caisse</strong> : ${manquantes.map((c) => proEscape(c["ID"]) + " (" + proEscape(c["Client"]) + ")").join(", ")}.
         ${manquantes.map((c) => `<button class="primary-btn small-btn" onclick="livReparerVente(${livJs(c["ID"])})">➕ ${proEscape(c["ID"])}</button>`).join(" ")}</div>`
     : "";
-  if (!L.length) { box.innerHTML = alerte + `<div class="task-empty">Aucune commande ici.</div>`; return; }
+  if (!L.length) { box.innerHTML = alerte + `<div class="task-empty">Aucune commande ici${fdDu || fdAu ? " pour ces dates" : ""}.</div>`; return; }
 
-  box.innerHTML = alerte + L.map((c) => {
+  // ✅ résumé de la période choisie
+  const resumeDate = (fdDu || fdAu) ? `<p class="help-text liv-resume-date">📅 ${L.length} commande(s) ${fdDu === fdAu ? "le " + fmtDateFr(fdDu) : (fdDu ? "du " + fmtDateFr(fdDu) : "") + (fdAu ? " au " + fmtDateFr(fdAu) : "")}
+      • ${fmt(L.filter((c) => !["Annulée", "Retournée"].includes(c["Statut"])).reduce((t, c) => t + (Number(c["Sous-total"]) || 0), 0))} F de produits (hors annulées)
+      • ${L.filter((c) => c["Statut"] === "Livrée").length} livrée(s)</p>` : "";
+  box.innerHTML = alerte + resumeDate + L.map((c) => {
     const k = LIV_CLS[c["Statut"]] || "attente";
     const livree = c["Statut"] === "Livrée";
     const prods = livProduits(c).map((p) => `${p.qte} × ${proEscape(p.nom)}`).join(", ");
@@ -914,6 +929,32 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("liv-rech")?.addEventListener("input", livRendreListe);
   document.getElementById("liv-f-livreur")?.addEventListener("change", livRendreListe);
   document.getElementById("liv-f-source")?.addEventListener("change", livRendreListe);
+  ["liv-f-datetype", "liv-f-du", "liv-f-au"].forEach((id) => document.getElementById(id)?.addEventListener("change", livRendreListe));
   // mise à jour toutes les 60 s (plusieurs téléphones / livreurs)
   setInterval(() => livCharger(true), 60000);
 });
+
+
+// ---------- ✅ Filtre par date (03/12) ----------
+// jour (AAAA-MM-JJ) d'une commande selon la date choisie
+function livDateDe(c, type) {
+  const v = type === "prevue" ? c["Livraison prévue"] : type === "livree" ? (c["Statut"] === "Livrée" ? c["Livrée le"] : "") : c["Créée le"];
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(v || ""));
+  if (m) return m[1];
+  const d = new Date(v);
+  return v && !isNaN(d.getTime()) ? toLocalDateStr(d) : "";
+}
+
+function livDateRapide(p) {
+  const du = document.getElementById("liv-f-du"), au = document.getElementById("liv-f-au");
+  const auj = new Date();
+  const j = (d) => toLocalDateStr(d);
+  if (!p) { du.value = ""; au.value = ""; }
+  else if (p === "auj") { du.value = au.value = j(auj); }
+  else if (p === "hier") { const h = new Date(auj); h.setDate(h.getDate() - 1); du.value = au.value = j(h); }
+  else if (p === "7j") { const d = new Date(auj); d.setDate(d.getDate() - 6); du.value = j(d); au.value = j(auj); }
+  else if (p === "mois") { du.value = j(new Date(auj.getFullYear(), auj.getMonth(), 1)); au.value = j(auj); }
+  // une période choisie : on montre toutes les commandes de la période, pas seulement les actives
+  if (p && liv.filtre === "Actives") liv.filtre = "Toutes";
+  livRendreListe();
+}

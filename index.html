@@ -634,6 +634,21 @@
           <select id="liv-f-livreur"></select>
           <select id="liv-f-source"></select>
         </div>
+        <!-- ✅ 03/12 : filtre par date -->
+        <div class="liv-filtres liv-filtre-date">
+          <select id="liv-f-datetype" title="Quelle date ?">
+            <option value="cree">📅 Date de commande</option>
+            <option value="prevue">🗓️ Livraison prévue</option>
+            <option value="livree">✅ Date de livraison</option>
+          </select>
+          <label>Du <input type="date" id="liv-f-du" /></label>
+          <label>au <input type="date" id="liv-f-au" /></label>
+          <button type="button" class="secondary-btn small-btn" onclick="livDateRapide('auj')">Aujourd'hui</button>
+          <button type="button" class="secondary-btn small-btn" onclick="livDateRapide('hier')">Hier</button>
+          <button type="button" class="secondary-btn small-btn" onclick="livDateRapide('7j')">7 jours</button>
+          <button type="button" class="secondary-btn small-btn" onclick="livDateRapide('mois')">Ce mois</button>
+          <button type="button" class="secondary-btn small-btn hidden" id="liv-f-date-effacer" onclick="livDateRapide('')">✕ Effacer</button>
+        </div>
         <div id="liv-liste-cmd"></div>
       </div>
 
