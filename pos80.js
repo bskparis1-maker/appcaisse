@@ -294,6 +294,12 @@ function posConstruireTicket(o) {
   t.centre(BOUTIQUE.adresse);
   t.centre("Tel : " + BOUTIQUE.telephone);
   t.sep();
+  // ✅ ticket tombola seul (ticket donné à la main, réimpression)
+  if (o.seulementTombola) {
+    t.lr(o.titre || "", dateStr);
+    if (o.tombola && typeof tombolaTicketPos === "function") tombolaTicketPos(t, o.tombola, { coupe: false });
+    return t.fin();
+  }
   if (o.titre) t.centre(o.titre, { gras: true });
   t.lr("N° " + (o.numero || "-"), dateStr);
 
@@ -349,6 +355,8 @@ function posConstruireTicket(o) {
     t.qr("https://" + BOUTIQUE.site);
     t.centre("Scannez : notre site");
   }
+  // ✅ tombola : à la suite du ticket (coupé à part si la coupe automatique est activée)
+  if (o.tombola && typeof tombolaTicketPos === "function") tombolaTicketPos(t, o.tombola, r);
   return t.fin();
 }
 

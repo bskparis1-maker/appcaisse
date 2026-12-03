@@ -1537,3 +1537,7 @@ nav .nav-badge.live-direct { font-weight: 700; }
 .stats-periodes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
 .stats-periodes button { width: auto !important; margin: 0 !important; }
 .stats-periodes .help-text { margin: 0 0 0 4px; }
+
+/* ✅ 03/12 : tombola */
+.tombola-bandeau { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: #fdf2f8; border: 1px dashed #ec4899; font-size: 14px; line-height: 1.4; }
+.badge-ok { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #dcfce7; color: #15803d; font-weight: 600; vertical-align: middle; }

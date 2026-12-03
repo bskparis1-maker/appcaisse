@@ -48,12 +48,13 @@
       </div>
       <div class="cash-actions">
         <button class="primary-btn" onclick="openDepositModal()">🔐 Faire un dépôt dans le coffre</button>
-        <button class="secondary-btn" onclick="openCaisseCountModal()">Compter la caisse / ajuster</button>
+        <button class="secondary-btn" onclick="openCaisseCountModal()">🔒 Compter la caisse / ajuster</button>
       </div>
 
       <div class="payment-section">
         <h3>Promos & vente en gros</h3>
         <div id="promo-bandeau" class="promo-bandeau"></div>
+        <div id="tombola-bandeau" class="tombola-bandeau hidden"></div>
         <p class="help-text" style="margin:4px 0 0;">Les promos et les remises « 2 pour… » se règlent dans Pro → 🏷️ Promos &amp; remises.</p>
 
         <label style="display:block; margin-top:8px;">
@@ -1117,6 +1118,21 @@
     </section>
 
     <!-- ============ PRO → TESTEURS & CASSE ============ -->
+    <!-- ✅ 03/12 : tombola (Pro) -->
+    <section id="view-tombola" class="view hidden">
+      <h2>Tombola</h2>
+      <div id="lock-tombola" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour gérer la tombola.</p>
+        <form onsubmit="unlockView(event, 'tombola')">
+          <input type="password" id="lock-tombola-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-tombola-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="tombola-content" class="hidden"></div>
+    </section>
+
     <!-- ✅ 03/12 : statistiques de la boutique (Pro) -->
     <section id="view-stats" class="view hidden">
       <h2>Statistiques de la boutique</h2>
@@ -1329,6 +1345,7 @@
   <script src="promos.js"></script>
   <script src="live.js"></script>
   <script src="stats.js"></script>
+  <script src="tombola.js"></script>
   <script src="pos80.js"></script>
 
 

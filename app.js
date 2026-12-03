@@ -652,6 +652,10 @@ function showView(viewName) {
     renderClientSelect();
     renderCaisseBox();
     renderTesteurPanel();
+  } else if (viewName === "tombola") {
+    if (!applyViewLock("tombola")) return;
+    renderTombolaView();
+    tombolaCharger();
   } else if (viewName === "stats") {
     if (!applyViewLock("stats")) return;
     statsRenderStatsLivChargé = false; // recharge les commandes à chaque ouverture
@@ -1521,6 +1525,8 @@ function confirmSale() {
   sendSaleToSheet(sale);
 
   lastTicketSale = sale;
+  // ✅ tombola : numéro(s) demandé(s) tout de suite, imprimé(s) à la suite du ticket
+  const nbTombola = typeof tombolaApresVente === "function" ? tombolaApresVente(sale) : 0;
   if (typeof liveApresVenteCaisse === "function") liveApresVenteCaisse();
   if (grosFiche && typeof grosApresVente === "function") grosApresVente();
 
@@ -1536,9 +1542,10 @@ function confirmSale() {
     sale.montantRecu = montantRecu;
     sale.monnaie = montantRecu - sale.total;
   }
-  alert(sale.monnaie > 0
+  alert((sale.monnaie > 0
     ? `✅ Vente enregistrée !\n\nMonnaie à rendre : ${fmt(sale.monnaie)} FCFA`
-    : "✅ Vente enregistrée !");
+    : "✅ Vente enregistrée !") +
+    (nbTombola ? `\n\n🎟️ Tombola : ${nbTombola} ticket${nbTombola > 1 ? "s" : ""} pour ce client. Imprime le ticket de caisse : le numéro est à la suite.` : ""));
 }
 // ================== TICKET DE CAISSE ==================
 // ✅ Ticket de caisse (format imprimante ticket 80 mm, aussi lisible sur téléphone)
@@ -1613,6 +1620,11 @@ function buildTicketHtml(o) {
   .qrs { display: flex; justify-content: center; gap: 14px; margin-top: 8px; }
   .qrs div { font-size: 10px; text-align: center; }
   .qrs img { width: 78px; height: 78px; display: block; margin: 0 auto 2px; }
+  .tb-coupe { text-align: center; margin: 14px 0 8px; font-size: 12px; letter-spacing: 1px; }
+  .tb { text-align: center; border: 2px dashed #111; border-radius: 8px; padding: 8px 6px; }
+  .tb-titre { font-size: 17px; font-weight: 900; letter-spacing: 1px; }
+  .tb-lot { font-size: 13px; font-weight: 700; margin: 4px 0; }
+  .tb-num { font-size: 30px; font-weight: 900; letter-spacing: 2px; margin: 4px 0; }
   .actions { text-align: center; margin: 12px 0 4px; }
   .actions button { padding: 8px 16px; font-size: 14px; border-radius: 999px; border: 1px solid #111; background: #111; color: #fff; cursor: pointer; margin: 3px; }
   .actions button.pos { background: #f97316; border-color: #f97316; }
@@ -1637,6 +1649,8 @@ function buildTicketHtml(o) {
       <div class="small muted">${esc(BOUTIQUE.adresse)}<br>📞 ${BOUTIQUE.telephone}</div>
     </div>
 
+    ${o.seulementTombola ? `<div class="line"></div><div class="row small"><span>${esc(o.titre || "")}</span><span>${dateStr} ${heureStr}</span></div>
+    ${typeof tombolaTicketHtml === "function" && o.tombola ? tombolaTicketHtml(o.tombola) : ""}` : `
     <div class="line"></div>
     ${o.titre ? `<div class="center doc-titre">${esc(o.titre)}</div>` : ""}
     <div class="row small"><span>N° ${esc(o.numero || "—")}</span><span>${dateStr} ${heureStr}</span></div>
@@ -1664,6 +1678,8 @@ function buildTicketHtml(o) {
         <div><img src="${qrWa}" alt="WhatsApp BSK">WhatsApp</div>
       </div>
     </div>
+    ${typeof tombolaTicketHtml === "function" && o.tombola ? tombolaTicketHtml(o.tombola) : ""}
+    `}
 
     <div class="actions">
       <button onclick="window.print()">🖨️ Imprimer</button>
@@ -1787,23 +1803,26 @@ function openReceiptWindow(sale) {
       (sale.discountReason && totalRemises ? `<div class="small muted">${proEscape(sale.discountReason)}</div>` : "") +
       (totalRemises ? `<div class="encadre">🎉 Vous avez économisé ${fmt(totalRemises)} FCFA</div>` : ""),
     bloc: ((sale.clientName || client) ? `<div class="row small"><span>Client</span><span>${proEscape(client ? client.name : sale.clientName)}</span></div>` : "") +
-      ticketFideliteHtml(sale.clientId)
+      ticketFideliteHtml(sale.clientId),
+    tombola: typeof tombolaDeVente === "function" ? tombolaDeVente(sale) : null // ✅ numéro(s) de tombola à la suite
   }));
 }
 
 // ✅ Réimprimer le ticket d'une vente déjà enregistrée (onglet Ventes)
-function printSaleTicket(saleId) {
+async function printSaleTicket(saleId) {
   const sale = (sales || []).find((s) => String(s.id) === String(saleId));
   if (!sale) return alert("Vente introuvable.");
+  if (typeof tombolaAttendre === "function") await tombolaAttendre(sale);
   openReceiptWindow(sale);
 }
 
-function printTicket() {
+async function printTicket() {
   let saleToPrint = lastTicketSale || (Array.isArray(sales) && sales.length ? sales[sales.length - 1] : null);
   if (!saleToPrint) {
     alert("Aucune vente à imprimer.");
     return;
   }
+  if (typeof tombolaAttendre === "function") await tombolaAttendre(saleToPrint); // numéro de tombola pas encore reçu ? on l'attend (6 s max)
   openReceiptWindow(saleToPrint);
 }
 
@@ -4081,6 +4100,7 @@ function lockPro() {
   applyViewLock("promos");
   applyViewLock("benefice");
   applyViewLock("stats");
+  applyViewLock("tombola");
 }
 
 // ✅ Verrou des onglets Produits et Tableau de bord (même code, même déverrouillage)
@@ -4743,7 +4763,14 @@ function openCoffreAdjustModal() {
   });
 }
 
-function openCaisseCountModal() {
+// ✅ 03/12 : compter / ajuster la caisse demande le code (0507)
+async function openCaisseCountModal() {
+  const ok = await requirePassword({
+    title: "🔒 Comptage de la caisse",
+    message: "Entre le code pour compter ou ajuster la caisse.",
+    confirmLabel: "Continuer"
+  });
+  if (!ok) return;
   const caisse = computeCaisseBalance();
   openMoneyModal({
     title: "Compter / ajuster la caisse",
@@ -5597,6 +5624,7 @@ const PRO_SOUS_ONGLETS = [
   { view: "pro", label: "💰 Résultat" },
   { view: "benefice", label: "⚡ Bénéfice en direct" },
   { view: "stats", label: "📈 Statistiques" },
+  { view: "tombola", label: "🎟️ Tombola" },
   { view: "dashboard", label: "📊 Tableau de bord" },
   { view: "produits", label: "📦 Produits" },
   { view: "bilan", label: "🩺 Bilan" },
