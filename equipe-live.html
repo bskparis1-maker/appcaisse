@@ -218,14 +218,17 @@ async function charger(premier) {
 
 // ventes encaissées d'un live (caisse + livraisons livrées − remboursements) et commandes pas encore livrées
 const HORS = "HORS-LIVE";
+// ✅ exception : les ventes live depuis le 28/11 comptent pour décembre 2026 (même règle que live.js)
+const MOIS_EXCEPTIONS = { "2026-12": "2026-11-28" };
+const moisDe = (ymd) => { const j = String(ymd || "").slice(0, 10); for (const [m, d] of Object.entries(MOIS_EXCEPTIONS)) if (j >= d && j < m + "-01") return m; return j.slice(0, 7); };
 const ymdLocal = (iso) => { const d = new Date(iso); return isNaN(d.getTime()) ? String(iso || "").slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 // mois (AAAA-MM) : seulement pour « hors live »
 function stats(id, mois) {
-  const V = etat.ventes.filter((s) => String(s.liveId) === String(id) && (!mois || ymdLocal(s.date).slice(0, 7) === mois));
+  const V = etat.ventes.filter((s) => String(s.liveId) === String(id) && (!mois || moisDe(ymdLocal(s.date)) === mois));
   const ca = V.reduce((s, x) => s + x.total, 0);
   const liveDeCmd = (c) => String(c["Live ID"] || "") || (c["Source"] === "Live" ? HORS : "");
   const cmd = etat.commandes.filter((c) => liveDeCmd(c) === String(id) && !["Annulée", "Retournée"].includes(c["Statut"]) &&
-    (!mois || String(c["Statut"] === "Livrée" && c["Livrée le"] ? c["Livrée le"] : c["Créée le"]).slice(0, 7) === mois));
+    (!mois || moisDe(String(c["Statut"] === "Livrée" && c["Livrée le"] ? c["Livrée le"] : c["Créée le"])) === mois));
   const attente = cmd.filter((c) => c["Statut"] !== "Livrée");
   const montantCmd = (c) => ["client", "partage"].includes(c["Livreur payé par"]) ? num(c["Sous-total"]) : num(c["Total"]);
   return {
@@ -245,7 +248,7 @@ const paliers = (likes) => likes === "" || likes == null ? 0 : Math.floor(num(li
 const prenom = (n) => String(n || "").trim().split(/\s+/)[0] || "";
 
 function calculMois(ym) {
-  const lives = etat.lives.filter((l) => String(l["Date"]).slice(0, 7) === ym).sort((a, b) => String(b["Début"] || b["Date"]).localeCompare(String(a["Début"] || a["Date"])));
+  const lives = etat.lives.filter((l) => moisDe(l["Date"]) === ym).sort((a, b) => String(b["Début"] || b["Date"]).localeCompare(String(a["Début"] || a["Date"])));
   const par = lives.map((l) => ({ l, st: stats(l["ID"]) }));
   const stHors = stats(HORS, ym);
   if (stHors.ca || stHors.nbCommandes) par.push({ l: { ID: HORS, Date: ym + "-01", Likes: "", Principale: "", Assistante: "" }, st: stHors, hors: true });
@@ -277,13 +280,13 @@ function afficher() {
     `<button class="${m === etat.mois ? "actif" : ""}" onclick="etat.mois='${m}';afficher()">${maj(nomMois(m))}</button>`).join("");
 
   // live en cours
-  const enCours = etat.lives.find((l) => l["Statut"] === "En cours");
+  const enCours = etat.lives.find((l) => l["Statut"] === "En cours" && l["Date"] === ymdLocal(new Date()));
   const d = document.getElementById("direct");
   if (enCours) {
     const st = stats(enCours["ID"]);
     const G = gagnants(enCours);
     d.innerHTML = `<div class="bloc direct">
-      <h2><span class="point"></span>EN DIRECT</h2>
+      <h2><span class="point"></span>LIVE DU JOUR</h2>
       <div class="aide">🎤 ${esc(enCours["Principale"])}${enCours["Assistante"] ? " • 🤝 " + esc(enCours["Assistante"]) : ""} • depuis ${duree(enCours["Début"])}</div>
       <div class="grille" style="margin-top:10px;">
         ${carte("Encaissé ce soir", fmt(st.ca) + " F", "compte pour la prime")}
@@ -318,11 +321,11 @@ function afficher() {
     carte(`${ROLES[etat.role]} • total`, fmt(R("salaire") + r.maPrime) + " F", `${fmt(R("salaire"))} + ${fmt(r.maPrime)}`, "top") +
     carte("Salaire fixe", fmt(R("salaire")) + " F", `+ prime ${fmt(r.maPrime)} F`);
   document.getElementById("regle").innerHTML = `Règle : <strong>${fmt(R("primeParMillion"))} F</strong> de prime d'équipe par tranche complète d'un million vendu pendant les lives du mois, dont <strong>${r.part} %</strong> pour toi.
-    Seules les ventes <strong>encaissées</strong> comptent (ventes caisse du live + commandes livrées, moins les remboursements). Les compteurs repartent de zéro chaque mois.`;
+    Seules les ventes <strong>encaissées</strong> comptent (ventes caisse du live + commandes livrées, moins les remboursements). Les compteurs repartent de zéro chaque mois.` + (MOIS_EXCEPTIONS[etat.mois] ? `<br>📌 Exceptionnellement, ce mois compte aussi les ventes live depuis le ${new Date(MOIS_EXCEPTIONS[etat.mois] + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}.` : "");
 
   document.getElementById("lives").innerHTML = r.par.length ? r.par.map(({ l, st, hors }) => {
     if (hors) return `<div class="live">
-      <div><div class="jour">📦 Commandes « Live » sans live démarré</div><div class="det">prises en dehors d'un live démarré dans l'app : elles comptent aussi</div></div>
+      <div><div class="jour">📦 Commandes « Live » sans live choisi</div><div class="det">rattachées à aucun live : elles comptent aussi</div></div>
       <div class="montant">${fmt(st.ca)} F<small>${st.nbCommandes} commande(s)</small>${st.nbAttente ? `<small>⏳ ${fmt(st.montantAttente)} F à livrer</small>` : ""}</div>
     </div>`;
     const G = gagnants(l);

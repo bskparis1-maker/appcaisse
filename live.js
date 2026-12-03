@@ -100,7 +100,8 @@ const liveR = (k) => {
   return v === undefined || v === "" || isNaN(Number(v)) ? LIVE_DEFAUTS[k] : Number(v);
 };
 const liveParId = (id) => live.lives.find((l) => String(l["ID"]) === String(id));
-const liveEnCours = () => live.lives.find((l) => l["Statut"] === "En cours") || null;
+// live du jour ouvert (un live d'un autre jour resté « En cours » est ignoré, puis fermé automatiquement)
+const liveEnCours = () => live.lives.find((l) => l["Statut"] === "En cours" && l["Date"] === todayLocalStr()) || null;
 const liveTrie = () => [...live.lives].sort((a, b) => String(b["Début"] || b["Date"]).localeCompare(String(a["Début"] || a["Date"])));
 const liveHeure = (iso) => { const d = new Date(iso); return isNaN(d.getTime()) ? "" : d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); };
 const liveMaj = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
@@ -121,6 +122,17 @@ const liveMontantCommande = (c) => (typeof livMontantBoutique === "function" ? l
 // ✅ 02/12 : toute commande de source « Live » compte pour les liveuses, même sans live démarré.
 // Elle va dans son live si on l'a choisi, sinon dans « hors live » (comptée dans le mois de la livraison).
 const LIVE_HORS = "HORS-LIVE";
+// ✅ 03/12 : exception décidée par la patronne : les ventes live depuis le 28/11 comptent pour décembre 2026
+// (mois : premier jour compté). Pour un autre mois exceptionnel, ajouter une ligne ici ET dans equipe-live.html.
+const LIVE_MOIS_EXCEPTIONS = { "2026-12": "2026-11-28" };
+// mois (AAAA-MM) auquel compte un jour (AAAA-MM-JJ) pour les primes
+function liveMoisDe(ymd) {
+  const j = String(ymd || "").slice(0, 10);
+  for (const [mois, debut] of Object.entries(LIVE_MOIS_EXCEPTIONS)) {
+    if (j >= debut && j < mois + "-01") return mois;
+  }
+  return j.slice(0, 7);
+}
 function liveYmd(iso) {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return String(iso || "").slice(0, 10);
@@ -160,7 +172,7 @@ const liveCommandeDuLive = (c, id) => c["Source"] === "Live" && (String(c["Live 
 // mois (AAAA-MM) : seulement pour « hors live », compté au mois de la vente / de la commande
 function liveStats(id, mois) {
   liveIndexer(true);
-  const dansMois = (iso) => !mois || liveYmd(iso).slice(0, 7) === mois;
+  const dansMois = (iso) => !mois || liveMoisDe(liveYmd(iso)) === mois;
   const ventes = (sales || []).filter((s) => liveIdDeVente(s) === String(id) && dansMois(s.date));
   const estLivraison = (s) => /^Livraison CMD-/.test(String(s.discountReason || ""));
   const rembourse = (s) => typeof isRefundSale === "function" && isRefundSale(s);
@@ -178,7 +190,7 @@ function liveStats(id, mois) {
   });
   const commandes = liveCommandesDispo().filter((c) => (liveCommandeDuLive(c, id) || String(c["Live ID"] || "") === String(id)) &&
     !["Annulée", "Retournée"].includes(c["Statut"]) &&
-    (!mois || String(c["Statut"] === "Livrée" && c["Livrée le"] ? c["Livrée le"] : c["Créée le"]).slice(0, 7) === mois));
+    (!mois || liveMoisDe(String(c["Statut"] === "Livrée" && c["Livrée le"] ? c["Livrée le"] : c["Créée le"])) === mois));
   const enAttente = commandes.filter((c) => c["Statut"] !== "Livrée");
   return {
     ca, cout, caCaisse, caLivraisons, remboursements, nbCaisse, nbLivrees,
@@ -220,7 +232,7 @@ function liveOptionsCommande(choisi) {
     const c = liveParId(choisi);
     L.push(c || { ID: choisi, Date: "", Principale: "" });
   }
-  return `<option value="">— Pas de live démarré (compte quand même pour les liveuses) —</option>` + L.map((l) =>
+  return `<option value="">— Aucun live choisi (compte quand même pour les liveuses) —</option>` + L.map((l) =>
     `<option value="${proEscape(l["ID"])}" ${String(l["ID"]) === String(choisi) ? "selected" : ""}>${l["Statut"] === "En cours" ? "🔴 EN DIRECT • " : ""}${proEscape(l["ID"])}${l["Date"] ? " • " + proEscape(liveJour(l["Date"])) : ""}${l["Principale"] ? " • " + proEscape(l["Principale"]) : ""}</option>`).join("");
 }
 
@@ -246,7 +258,7 @@ function liveRafraichirTout() {
 function liveMajBadge() {
   const btn = document.querySelector(`nav button[onclick="showView('live')"]`);
   if (!btn) return;
-  btn.innerHTML = "Live 🎥" + (liveEnCours() ? ` <span class="nav-badge live-direct">EN DIRECT</span>` : "");
+  btn.innerHTML = "Live 🎥" + (liveEnCours() ? ` <span class="nav-badge live-direct">AUJOURD'HUI</span>` : "");
 }
 
 function liveRendre() {
@@ -269,63 +281,130 @@ const liveCard = (label, value, sub = "") =>
 function liveRendreSoir() {
   const box = document.getElementById("live-soir");
   if (!box) return;
-  const l = liveEnCours();
-
-  if (l) {
-    const st = liveStats(l["ID"]);
-    const ancien = l["Date"] !== todayLocalStr();
-    box.innerHTML = `
-      <div class="live-direct-box">
-        <div class="live-direct-titre"><span class="live-point"></span> EN DIRECT • ${proEscape(l["ID"])}</div>
-        <div class="liv-mut">Commencé ${ancien ? "le " + proEscape(liveJour(l["Date"])) + " " : ""}à ${liveHeure(l["Début"])} • depuis ${liveDuree(l["Début"])}</div>
-        <div class="liv-mut">🎤 ${proEscape(l["Principale"])}${l["Assistante"] ? " • 🤝 " + proEscape(l["Assistante"]) : ""}</div>
-        ${ancien ? `<div class="conditions-rappel" style="margin-top:8px;">⚠️ Ce live a commencé un autre jour : pense à le terminer.</div>` : ""}
+  // ✅ 03/12 : plus de bouton « Démarrer » : le live du jour se crée tout seul au premier enregistrement,
+  // à la première commande, au premier gagnant ou à la première vente en caisse
+  const auj = todayLocalStr();
+  const l = liveDuJour();
+  const dernier = liveTrie()[0];
+  const tape = (id, defaut) => { const el = document.getElementById(id); return el && el.dataset.live === String(l ? l["ID"] : "") ? el.value : defaut; };
+  const valPrincipale = tape("live-principale", l ? l["Principale"] : (dernier ? dernier["Principale"] : ""));
+  const valAssistante = tape("live-assistante", l ? l["Assistante"] : (dernier ? dernier["Assistante"] : ""));
+  const valLikes = tape("live-likes", l ? l["Likes"] : "");
+  const focus = document.activeElement && document.activeElement.id;
+  const noms = (k) => [...new Set(live.lives.map((x) => x[k]).filter(Boolean))];
+  const dl = String(l ? l["ID"] : "");
+  const st = l ? liveStats(l["ID"]) : null;
+  const dimanche = new Date().getDay() === 0;
+  box.innerHTML = `
+    <div class="payment-section">
+      <h3 style="margin-top:0;">🎥 Live du ${proEscape(liveJour(auj))}${l ? ` <small class="help-text">• ${proEscape(l["ID"])}</small>` : ""}</h3>
+      ${dimanche ? `<p class="help-text" style="margin-top:0;"><strong>Aujourd'hui c'est dimanche : pas de live prévu.</strong></p>` : ""}
+      <div class="form-grid">
+        <label>🎤 Liveuse principale *
+          <input type="text" id="live-principale" data-live="${proEscape(dl)}" list="live-dl-principale" value="${proEscape(valPrincipale)}" autocomplete="off" />
+        </label>
+        <label>🤝 Assistante
+          <input type="text" id="live-assistante" data-live="${proEscape(dl)}" list="live-dl-assistante" value="${proEscape(valAssistante)}" autocomplete="off" />
+        </label>
+        <label>❤️ Likes
+          <input type="number" id="live-likes" data-live="${proEscape(dl)}" min="0" inputmode="numeric" value="${proEscape(valLikes)}" placeholder="Ex : 43000" />
+        </label>
       </div>
-      <div class="dashboard-summary">
+      <datalist id="live-dl-principale">${noms("Principale").map((n) => `<option value="${proEscape(n)}">`).join("")}</datalist>
+      <datalist id="live-dl-assistante">${noms("Assistante").map((n) => `<option value="${proEscape(n)}">`).join("")}</datalist>
+      <div class="cash-actions" style="margin-top:8px;">
+        <button class="primary-btn" id="live-btn-enreg" onclick="liveEnregistrerSoir()">💾 Enregistrer</button>
+        <button class="primary-btn" onclick="liveAction('commande')">➕ Commande du live</button>
+        <button class="primary-btn" onclick="liveAction('gagnant')">🏆 Gagnant</button>
+        <button class="secondary-btn" onclick="liveAction('caisse')">🛒 Vente en caisse</button>
+      </div>
+      <p class="help-text">🎯 Un parfum tiré au sort à chaque palier de <strong>${fmt(liveR("objectifLikes"))} likes</strong>. Rien à démarrer ni à terminer : remplis les noms, puis utilise les boutons. Les likes et les gagnants peuvent être complétés à tout moment.<br>
+        En caisse, coche « 🎥 Vente du live » seulement pour un client qui achète grâce au live (la case est visible toute la journée du live).</p>
+    </div>
+    ${l ? `<div class="dashboard-summary">
         ${liveCard("Commandes prises", fmt(st.nbCommandes), st.nbAttente ? `${st.nbAttente} pas encore livrée(s) : ${fmt(st.montantAttente)} F` : "")}
         ${liveCard("Ventes caisse du live", fmt(st.caCaisse) + " F", `${st.nbCaisse} vente(s)`)}
         ${liveCard("Livraisons livrées", fmt(st.caLivraisons) + " F", `${st.nbLivrees} commande(s)`)}
         ${liveCard("Total encaissé du live", fmt(st.ca) + " F", "compte pour les primes")}
       </div>
-      ${liveBlocGagnantsEnDirect(l)}
-      <div class="cash-actions" style="margin-top:12px;">
-        <button class="primary-btn" onclick="liveNouvelleCommande()">➕ Commande du live (livraison)</button>
-        <button class="primary-btn" onclick="liveOuvrirFin(${liveJs(l["ID"])}, true)">🏆 Noter un gagnant</button>
-        <button class="secondary-btn" onclick="showView('caisse')">🛒 Vente en caisse</button>
-        <button class="danger-btn" onclick="liveOuvrirFin(${liveJs(l["ID"])})">⏹️ Terminer le live</button>
-      </div>
-      <p class="help-text">🎯 Un parfum tiré au sort à chaque palier de <strong>${fmt(liveR("objectifLikes"))} likes</strong> (${fmt(liveR("objectifLikes"))}, ${fmt(2 * liveR("objectifLikes"))}, ${fmt(3 * liveR("objectifLikes"))}…). Note chaque gagnant dès le tirage avec « 🏆 Noter un gagnant » (ou en terminant le live).<br>
-        En caisse, coche « 🎥 Vente du live » seulement pour un client qui achète grâce au live.</p>`;
-    return;
-  }
+      ${liveBlocGagnantsEnDirect(l)}` : `<p class="help-text">Le live du jour sera créé automatiquement dès que tu enregistres ou que tu utilises un bouton.</p>`}`;
+  if (["live-principale", "live-assistante", "live-likes"].includes(focus)) document.getElementById(focus)?.focus();
+}
 
-  // pas de live en cours : formulaire pour démarrer (ce qui est déjà tapé est gardé)
-  const dernier = liveTrie()[0];
-  const tape = (id, defaut) => { const el = document.getElementById(id); return el ? el.value : defaut; };
-  const valPrincipale = tape("live-principale", dernier ? dernier["Principale"] : "");
-  const valAssistante = tape("live-assistante", dernier ? dernier["Assistante"] : "");
-  const focus = document.activeElement && document.activeElement.id;
-  const noms = (k) => [...new Set(live.lives.map((x) => x[k]).filter(Boolean))];
-  const duJour = live.lives.filter((x) => x["Date"] === todayLocalStr() && x["Statut"] === "Terminé");
-  const jourSemaine = new Date().getDay(); // 0 = dimanche
-  box.innerHTML = `
-    <div class="payment-section">
-      <h3 style="margin-top:0;">▶️ Démarrer le live</h3>
-      <p class="help-text" style="margin-top:0;">Lundi → samedi, 19h → 22h.${jourSemaine === 0 ? " <strong>Aujourd'hui c'est dimanche : pas de live prévu.</strong>" : ""}</p>
-      <div class="form-grid">
-        <label>🎤 Liveuse principale *
-          <input type="text" id="live-principale" list="live-dl-principale" value="${proEscape(valPrincipale)}" autocomplete="off" />
-        </label>
-        <label>🤝 Assistante
-          <input type="text" id="live-assistante" list="live-dl-assistante" value="${proEscape(valAssistante)}" autocomplete="off" />
-        </label>
-      </div>
-      <datalist id="live-dl-principale">${noms("Principale").map((n) => `<option value="${proEscape(n)}">`).join("")}</datalist>
-      <datalist id="live-dl-assistante">${noms("Assistante").map((n) => `<option value="${proEscape(n)}">`).join("")}</datalist>
-      <button class="primary-btn" id="live-btn-demarrer" onclick="liveDemarrer()">▶️ Démarrer le live</button>
-    </div>
-    ${duJour.length ? `<h3>Live${duJour.length > 1 ? "s" : ""} terminé${duJour.length > 1 ? "s" : ""} aujourd'hui</h3>` + duJour.map(liveCarte).join("") : ""}`;
-  if (focus === "live-principale" || focus === "live-assistante") document.getElementById(focus)?.focus();
+// live du jour (celui « En cours » d'aujourd'hui en priorité)
+function liveDuJour() {
+  const auj = todayLocalStr();
+  return live.lives.find((x) => x["Date"] === auj && x["Statut"] === "En cours") || liveTrie().find((x) => x["Date"] === auj) || null;
+}
+
+// crée le live du jour s'il n'existe pas encore (et ferme un live d'un autre jour resté ouvert)
+let liveCreation = null;
+async function liveAssurerDuJour() {
+  const $ = (i) => document.getElementById(i);
+  const principale = ($("live-principale")?.value || "").trim().replace(/\s+/g, " ");
+  const assistante = ($("live-assistante")?.value || "").trim().replace(/\s+/g, " ");
+  let l = liveDuJour();
+  if (l) return l;
+  if (!principale) { alert("Indique le nom de la liveuse principale."); $("live-principale")?.focus(); return null; }
+  if (liveCreation) return liveCreation;
+  liveCreation = (async () => {
+    const auj = todayLocalStr();
+    for (const vieux of live.lives.filter((x) => x["Statut"] === "En cours" && x["Date"] !== auj)) {
+      await liveApi("terminer", { id: vieux["ID"], fin: new Date(vieux["Date"] + "T22:00:00").toISOString() });
+      vieux["Statut"] = "Terminé";
+    }
+    const r = await liveApi("demarrer", { jour: auj, debut: new Date().toISOString(), principale, assistante });
+    const nouveau = r.live;
+    if (nouveau && !liveParId(nouveau["ID"])) live.lives.push(nouveau);
+    liveEcrireCache();
+    liveRafraichirTout();
+    liveCharger(true);
+    return liveParId(nouveau["ID"]) || nouveau;
+  })();
+  try { return await liveCreation; }
+  catch (e) { alert("⚠️ " + e.message); return null; }
+  finally { liveCreation = null; }
+}
+
+// 💾 noms + likes du live du jour
+async function liveEnregistrerSoir() {
+  const btn = document.getElementById("live-btn-enreg");
+  const $ = (i) => document.getElementById(i);
+  const champs = {
+    Principale: $("live-principale").value.trim().replace(/\s+/g, " "),
+    Assistante: $("live-assistante").value.trim().replace(/\s+/g, " "),
+    Likes: $("live-likes").value.trim()
+  };
+  if (!champs.Principale) return alert("Indique le nom de la liveuse principale.");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ Enregistrement…"; }
+  try {
+    const l = await liveAssurerDuJour();
+    if (!l) return;
+    await liveApi("terminer", { id: l["ID"], champs, garderOuvert: true });
+    Object.assign(l, champs);
+    liveEcrireCache();
+    await liveCharger(true);
+    alert("✅ Live du jour enregistré." + (liveNbPaliers(champs.Likes) > liveGagnants(l).length ? "\n\n🏆 Un palier de likes est atteint : note le gagnant avec « 🏆 Gagnant »." : ""));
+  } catch (e) {
+    alert("⚠️ " + e.message);
+  } finally {
+    const b = document.getElementById("live-btn-enreg");
+    if (b) { b.disabled = false; b.textContent = "💾 Enregistrer"; }
+  }
+}
+
+// boutons du live du soir : le live du jour est créé si besoin, puis on ouvre la bonne fenêtre
+async function liveAction(quoi) {
+  const l = await liveAssurerDuJour();
+  if (!l) return;
+  if (quoi === "commande") liveNouvelleCommande();
+  else if (quoi === "gagnant") liveOuvrirFin(l["ID"], true);
+  else if (quoi === "caisse") {
+    showView("caisse");
+    liveMajCaisse();
+    const cb = document.getElementById("live-caisse");
+    if (cb) cb.checked = true;
+  }
 }
 
 // gagnants déjà notés pendant le live en cours
@@ -673,7 +752,7 @@ function liveSetMois(v) { if (v) { live.mois = v; liveRendrePrimes(); } }
 
 // Primes d'un mois : par tranche complète d'un million vendu pendant les lives du mois
 function liveCalculMois(mois) {
-  const lives = live.lives.filter((l) => String(l["Date"]).slice(0, 7) === mois)
+  const lives = live.lives.filter((l) => liveMoisDe(l["Date"]) === mois)
     .sort((a, b) => String(a["Date"]).localeCompare(String(b["Date"])));
   const parLive = lives.map((l) => ({ l, st: liveStats(l["ID"]) }));
   // ✅ commandes « Live » prises sans live démarré : comptent aussi pour les primes du mois
@@ -725,6 +804,7 @@ function liveRendrePrimes() {
     </div>
 
     <h3>💰 Primes de ${proEscape(nomMois)}</h3>
+    ${LIVE_MOIS_EXCEPTIONS[live.mois] ? `<p class="conditions-rappel">📌 Exceptionnellement, ce mois compte aussi les lives et ventes live depuis le ${proEscape(new Date(LIVE_MOIS_EXCEPTIONS[live.mois] + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))}.</p>` : ""}
     <div class="dashboard-summary">
       ${liveCard("Ventes des lives", fmt(r.ca) + " FCFA", `${r.lives.length} live(s)${r.attente ? ` • + ${fmt(r.attente)} F à livrer` : ""}`)}
       ${liveCard("Millions atteints", fmt(r.millions), `${fmt(liveR("primeParMillion"))} F par million`)}
@@ -754,7 +834,7 @@ function liveRendrePrimes() {
     <table class="cards-mobile">
       <thead><tr><th>Date</th><th>Équipe</th><th>Likes</th><th>Gagnants</th><th>Commandes</th><th>Ventes</th><th>À livrer</th></tr></thead>
       <tbody>${r.parLive.length ? r.parLive.map(({ l, st, hors }) => hors ? `<tr>
-        <td data-label="Date"><strong>📦 Commandes « Live » sans live démarré</strong><br><small class="help-text">tout le mois</small></td>
+        <td data-label="Date"><strong>📦 Commandes « Live » sans live choisi</strong><br><small class="help-text">tout le mois</small></td>
         <td data-label="Équipe">—</td><td data-label="Likes">—</td><td data-label="Gagnants">—</td>
         <td data-label="Commandes">${st.nbCommandes}</td>
         <td data-label="Ventes"><strong>${fmt(st.ca)} F</strong>${st.remboursements ? `<br><small class="text-neg">dont −${fmt(st.remboursements)} remb.</small>` : ""}</td>
