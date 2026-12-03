@@ -1117,6 +1117,21 @@
     </section>
 
     <!-- ============ PRO → TESTEURS & CASSE ============ -->
+    <!-- ✅ 03/12 : bénéfice en direct (Pro) -->
+    <section id="view-benefice" class="view hidden">
+      <h2>Bénéfice en direct</h2>
+      <div id="lock-benefice" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour voir ton bénéfice.</p>
+        <form onsubmit="unlockView(event, 'benefice')">
+          <input type="password" id="lock-benefice-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-benefice-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="benefice-content" class="hidden"></div>
+    </section>
+
     <section id="view-pertes" class="view hidden">
       <h2>Testeurs &amp; casse</h2>
       <div id="lock-pertes" class="pro-lock hidden">

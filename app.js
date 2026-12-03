@@ -652,6 +652,9 @@ function showView(viewName) {
     renderClientSelect();
     renderCaisseBox();
     renderTesteurPanel();
+  } else if (viewName === "benefice") {
+    if (!applyViewLock("benefice")) return;
+    renderBeneficeView();
   } else if (viewName === "pertes") {
     if (!applyViewLock("pertes")) return;
     renderPertesView();
@@ -4072,6 +4075,7 @@ function lockPro() {
   applyViewLock("b2b");
   applyViewLock("pertes");
   applyViewLock("promos");
+  applyViewLock("benefice");
 }
 
 // ✅ Verrou des onglets Produits et Tableau de bord (même code, même déverrouillage)
@@ -4120,6 +4124,7 @@ function refreshProIfVisible() {
   if (isVisible("view-coffre")) renderCoffreView();
   if (isVisible("view-produits") && isProUnlocked()) { renderStockValue(); renderReorderTasks(); }
   if (isVisible("view-pertes") && isProUnlocked()) renderPertesView();
+  if (isVisible("view-benefice") && isProUnlocked()) renderBeneficeView();
   if (isVisible("view-caisse")) renderTesteurPanel();
   renderCaisseBox();
   updateNavBadges();
@@ -5585,6 +5590,7 @@ document.addEventListener("DOMContentLoaded", () => {
 // Tableau de bord, Produits, Bilan, Coffre et Testeurs & casse sont regroupés dans Pro
 const PRO_SOUS_ONGLETS = [
   { view: "pro", label: "💰 Résultat" },
+  { view: "benefice", label: "⚡ Bénéfice en direct" },
   { view: "dashboard", label: "📊 Tableau de bord" },
   { view: "produits", label: "📦 Produits" },
   { view: "bilan", label: "🩺 Bilan" },
@@ -5914,3 +5920,101 @@ document.addEventListener("click", (e) => {
   const list = document.getElementById("testeur-liste");
   if (list && !list.classList.contains("hidden") && !e.target.closest("#testeur-panel .client-picker")) list.classList.add("hidden");
 });
+
+
+// =====================================================================
+// ================== ⚡ BÉNÉFICE EN DIRECT (Pro, 03/12) ==================
+// =====================================================================
+// Même calcul que « 💰 Résultat » (computePro) : argent encaissé − coût de revient des produits vendus.
+// Se met à jour tout seul : à chaque vente sur cet appareil et quand les ventes sont rechargées (toutes les 30 s).
+let beneficePeriode = "day";
+function beneficeChoisir(p) { beneficePeriode = p; renderBeneficeView(); }
+
+// coût et bénéfice d'une vente (vente négative = remboursement)
+function beneficeVente(s) {
+  let cout = 0, manque = false;
+  (s.items || []).forEach((it) => {
+    const nom = it.name || "";
+    if (PRO_NON_PRODUCT_ITEMS.includes(proKey(nom))) return;
+    const q = Number(it.qty) || 0;
+    if (!q) return;
+    const c = getUnitCost(nom);
+    if (c === null) manque = true;
+    cout += (c || 0) * q;
+  });
+  const total = Number(s.total) || 0;
+  return { total, cout, benefice: total - cout, manque };
+}
+
+function renderBeneficeView() {
+  const box = document.getElementById("benefice-content");
+  if (!box || !isProUnlocked()) return;
+  const auj = todayLocalStr();
+  const r = computePro(beneficePeriode, auj);
+  const libelle = { day: "Aujourd'hui", week: "Cette semaine", month: "Ce mois" }[beneficePeriode];
+  const taux = r.revenue > 0 ? Math.round((r.grossMargin / r.revenue) * 100) : null;
+  const chargesPeriode = r.fixed + r.periodExpenses + r.pertesCost;
+  const apresCharges = r.grossMargin - chargesPeriode;
+  const couverture = chargesPeriode > 0 ? Math.max(0, Math.min(100, Math.round((r.grossMargin / chargesPeriode) * 100))) : 100;
+  const signe = (n) => (n >= 0 ? "+" : "−") + fmt(Math.abs(Math.round(n))) + " F";
+
+  // ventes de la période, les plus récentes d'abord
+  const ventes = (sales || []).filter((s) => { const k = dateKeyOf(s.date); return k && k >= r.from && k <= r.to; })
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const lignesVentes = ventes.slice(0, 40).map((s) => {
+    const b = beneficeVente(s);
+    const d = new Date(s.date);
+    const quand = beneficePeriode === "day" ? d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    const quoi = (s.items || []).filter((it) => !PRO_NON_PRODUCT_ITEMS.includes(proKey(it.name || "")))
+      .map((it) => `${Math.abs(Number(it.qty) || 0)} × ${proEscape(it.name)}`).join(", ") || proEscape(s.discountReason || "Vente");
+    return `<tr>
+      <td data-label="Heure">${quand}</td>
+      <td data-label="Vente">${quoi}${isRefundSale(s) ? ` <small class="text-neg">(remboursement)</small>` : ""}${b.manque ? ` <small title="coût de revient manquant">⚠️</small>` : ""}</td>
+      <td data-label="Encaissé">${fmt(b.total)} F</td>
+      <td data-label="Coût">${fmt(Math.round(b.cout))} F</td>
+      <td data-label="Bénéfice" class="${b.benefice >= 0 ? "text-pos" : "text-neg"}"><strong>${signe(b.benefice)}</strong></td>
+    </tr>`;
+  }).join("");
+
+  // produits qui rapportent le plus
+  const top = Object.values(r.byProduct).map((p) => ({ ...p, benef: p.revenue - p.cost }))
+    .filter((p) => p.qty > 0).sort((a, b) => b.benef - a.benef).slice(0, 8);
+
+  const carte = (label, valeur, sous = "", cls = "") =>
+    `<div class="card ${cls}"><div class="label">${label}</div><div class="value">${valeur}</div>${sous ? `<div class="sub">${sous}</div>` : ""}</div>`;
+
+  box.innerHTML = `
+    <div class="dashboard-filters" style="margin-bottom:10px;">
+      ${["day", "week", "month"].map((p) => `<button type="button" class="${p === beneficePeriode ? "primary-btn" : "secondary-btn"} small-btn" onclick="beneficeChoisir('${p}')">${{ day: "Aujourd'hui", week: "Semaine", month: "Mois" }[p]}</button>`).join(" ")}
+      <span class="help-text" style="margin-left:8px;">🔄 Actualisé à ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })} • mise à jour automatique</span>
+    </div>
+    <div class="dashboard-summary">
+      ${carte(`💵 Encaissé ${libelle.toLowerCase()}`, fmt(r.revenue) + " F", `${ventes.length} vente(s)`)}
+      ${carte("📦 Coût des produits vendus", fmt(Math.round(r.cogs)) + " F", "prix d'achat")}
+      ${carte("⚡ Bénéfice sur les ventes", signe(r.grossMargin), taux !== null ? `marge ${taux} %` : "", "pro-net " + (r.grossMargin >= 0 ? "pos" : "neg"))}
+      ${carte("🧾 Après frais et charges", signe(apresCharges),
+        `frais ${fmt(Math.round(r.periodExpenses))} F • charges fixes ${fmt(Math.round(r.fixed))} F${r.pertesCost ? ` • testeurs ${fmt(Math.round(r.pertesCost))} F` : ""}`,
+        "pro-net " + (apresCharges >= 0 ? "pos" : "neg"))}
+    </div>
+    ${chargesPeriode > 0 ? `<div class="payment-section" style="margin-top:10px;">
+      <div class="help-text" style="margin:0 0 4px;">${apresCharges >= 0 ? "✅ Les charges de la période sont couvertes : tout ce qui rentre maintenant est du bénéfice." : `Il manque <strong>${fmt(Math.round(-apresCharges))} F</strong> de bénéfice pour couvrir les charges de la période.`}</div>
+      <div style="background:#e5e7eb;border-radius:8px;height:12px;overflow:hidden;"><div style="width:${couverture}%;height:100%;background:${apresCharges >= 0 ? "#16a34a" : "#f59e0b"};"></div></div>
+      <div class="help-text" style="margin-top:2px;">${couverture} % des charges couvertes</div>
+    </div>` : ""}
+    ${r.missingCost.length ? `<p class="pro-error" style="margin-top:10px;">⚠️ Coût de revient manquant pour : ${r.missingCost.map(proEscape).join(", ")}. Ces produits sont comptés comme s'ils ne coûtaient rien : le bénéfice est trop haut. Renseigne-les dans « 💰 Résultat » → Coûts de revient.</p>` : ""}
+    <div class="payment-section" style="margin-top:12px;">
+      <h3 style="margin-top:0;">🧾 Ventes ${libelle.toLowerCase()} (les plus récentes)</h3>
+      ${ventes.length ? `<div class="table-wrapper"><table><thead><tr><th>Heure</th><th>Vente</th><th>Encaissé</th><th>Coût</th><th>Bénéfice</th></tr></thead>
+        <tbody>${lignesVentes}</tbody></table></div>${ventes.length > 40 ? `<p class="help-text">40 dernières ventes affichées sur ${ventes.length}.</p>` : ""}`
+        : `<div class="task-empty">Aucune vente pour l'instant.</div>`}
+    </div>
+    <div class="payment-section" style="margin-top:12px;">
+      <h3 style="margin-top:0;">🏆 Ce qui rapporte le plus</h3>
+      ${top.length ? `<div class="table-wrapper"><table><thead><tr><th>Produit</th><th>Vendus</th><th>Bénéfice</th></tr></thead><tbody>
+        ${top.map((p) => `<tr><td data-label="Produit">${proEscape(p.name)}${getUnitCost(p.name) === null ? " ⚠️" : ""}</td><td data-label="Vendus">${p.qty}</td><td data-label="Bénéfice"><strong>${signe(p.benef)}</strong></td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="task-empty">—</div>`}
+      <p class="help-text">Bénéfice par produit calculé au prix de vente, avant remises. Le bénéfice des ventes, lui, tient compte des remises.</p>
+    </div>
+    <p class="help-text">Bénéfice = argent encaissé − prix d'achat des produits vendus (même calcul que « 💰 Résultat »). Vente à crédit : le coût compte le jour où le produit sort, l'argent quand le client paie. Les ventes B2B (gros, dépôt-vente) sont dans l'onglet B2B.</p>`;
+}
