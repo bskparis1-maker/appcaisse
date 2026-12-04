@@ -1133,6 +1133,21 @@
     </section>
 
     <!-- ============ PRO → TESTEURS & CASSE ============ -->
+    <!-- ✅ 04/12 : documents & paie (Pro) -->
+    <section id="view-rh" class="view hidden">
+      <h2>Documents &amp; paie</h2>
+      <div id="lock-rh" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour gérer les employés et les documents.</p>
+        <form onsubmit="unlockView(event, 'rh')">
+          <input type="password" id="lock-rh-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-rh-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="rh-content" class="hidden"></div>
+    </section>
+
     <!-- ✅ 03/12 : tombola (Pro) -->
     <section id="view-tombola" class="view hidden">
       <h2>Tombola</h2>
@@ -1361,6 +1376,7 @@
   <script src="live.js"></script>
   <script src="stats.js"></script>
   <script src="tombola.js"></script>
+  <script src="rh.js"></script>
   <script src="pos80.js"></script>
 
 

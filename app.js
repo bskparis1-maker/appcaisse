@@ -652,6 +652,10 @@ function showView(viewName) {
     renderClientSelect();
     renderCaisseBox();
     renderTesteurPanel();
+  } else if (viewName === "rh") {
+    if (!applyViewLock("rh")) return;
+    rh.charge = false; // recharge les données à chaque ouverture
+    renderRhView();
   } else if (viewName === "tombola") {
     if (!applyViewLock("tombola")) return;
     renderTombolaView();
@@ -4199,6 +4203,7 @@ function lockPro() {
   applyViewLock("benefice");
   applyViewLock("stats");
   applyViewLock("tombola");
+  applyViewLock("rh");
 }
 
 // ✅ Verrou des onglets Produits et Tableau de bord (même code, même déverrouillage)
@@ -5723,6 +5728,7 @@ const PRO_SOUS_ONGLETS = [
   { view: "benefice", label: "⚡ Bénéfice en direct" },
   { view: "stats", label: "📈 Statistiques" },
   { view: "tombola", label: "🎟️ Tombola" },
+  { view: "rh", label: "📄 Documents & paie" },
   { view: "dashboard", label: "📊 Tableau de bord" },
   { view: "produits", label: "📦 Produits" },
   { view: "bilan", label: "🩺 Bilan" },
