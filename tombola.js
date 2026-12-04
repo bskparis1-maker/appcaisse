@@ -33,6 +33,8 @@ const tombolaLireJson = (k, d) => { try { return JSON.parse(localStorage.getItem
 const tombolaEcrireJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
 const tombolaActive = () => tomb.config.tombolas.find((t) => t.actif) || null;
+// ✅ date de fin dépassée : plus de nouveau ticket (la tombola reste « en cours » pour le tirage)
+const tombolaFinie = (t) => !!(t && t.dateFin && todayLocalStr() > t.dateFin);
 const tombolaParId = (id) => tomb.config.tombolas.find((t) => String(t.id) === String(id)) || null;
 const tombolaNum = (n) => String(n).padStart(4, "0");
 const tombolaDateFr = (ymd) => { if (!ymd) return ""; const d = new Date(ymd + "T12:00:00"); return isNaN(d.getTime()) ? ymd : d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }); };
@@ -122,7 +124,7 @@ async function tombolaRenvoyerAttente() {
 // appelée par la caisse juste après une vente → nombre de tickets (0 si pas de tombola)
 function tombolaApresVente(sale) {
   const t = tombolaActive();
-  if (!t || !sale || isRefundSale(sale)) return 0;
+  if (!t || tombolaFinie(t) || !sale || isRefundSale(sale)) return 0;
   if (sale.wholesale && !t.gros) return 0; // ventes en gros exclues
   const nb = tombolaNbTickets(t, sale.total);
   if (!nb) return 0;
@@ -147,7 +149,7 @@ function tombolaDeVente(sale) {
   if (!numeros || !numeros.length) return null;
   const t = tombolaParId(tId);
   if (!t) return null;
-  return { nom: t.nom, lot: t.lot, tirage: t.tirage, numeros, client: sale.clientName || "" };
+  return { nom: t.nom, lot: t.lot, tirage: t.tirage, dateFin: t.dateFin, numeros, client: sale.clientName || "" };
 }
 
 // attend (au plus 6 s) les numéros d'une vente qui vient d'être faite
@@ -167,6 +169,7 @@ function tombolaTicketHtml(o) {
       ${o.nom ? `<div class="small">${esc(o.nom)}</div>` : ""}
       ${o.lot ? `<div class="tb-lot">À gagner : ${esc(o.lot)}</div>` : ""}
       ${o.numeros.map((n) => `<div class="tb-num">N° ${tombolaNum(n)}</div>`).join("")}
+      ${o.dateFin ? `<div class="tb-fin">⏳ Fin de la tombola : ${esc(tombolaDateFr(o.dateFin))}</div>` : ""}
       ${o.tirage ? `<div class="small">Tirage au sort le <strong>${esc(tombolaDateFr(o.tirage))}</strong></div>` : ""}
       ${o.client ? `<div class="small">Client : ${esc(o.client)}</div>` : ""}
       <div class="small" style="margin-top:4px;">Gardez ce ticket : il sera demandé pour récupérer le lot.</div>
@@ -182,6 +185,7 @@ function tombolaTicketPos(t, o, r) {
   t.ligne("");
   o.numeros.forEach((n) => { t.align("center").gras(true).taille(2, 2).ligne("N° " + tombolaNum(n)).taille(1, 1).gras(false); });
   t.ligne("");
+  if (o.dateFin) t.centre("Fin de la tombola : " + tombolaDateFr(o.dateFin), { gras: true });
   if (o.tirage) t.centre("Tirage au sort le " + tombolaDateFr(o.tirage));
   if (o.client) t.centre("Client : " + o.client);
   t.centre("Gardez ce ticket : il sera demandé pour récupérer le lot.");
@@ -200,7 +204,8 @@ function tombolaBandeau() {
   const t = tombolaActive();
   if (!t) { el.classList.add("hidden"); el.innerHTML = ""; return; }
   el.classList.remove("hidden");
-  el.innerHTML = `🎟️ <strong>Tombola en cours</strong>${t.lot ? ` • à gagner : <strong>${proEscape(t.lot)}</strong>` : ""} • ${proEscape(tombolaRegleTexte(t))}${t.tirage ? ` • tirage le ${proEscape(tombolaDateFr(t.tirage))}` : ""}. <em>Pense à imprimer le ticket : le numéro est à la suite.</em>`;
+  if (tombolaFinie(t)) { el.innerHTML = `🎟️ La tombola « ${proEscape(t.nom)} » est finie depuis le ${proEscape(tombolaDateFr(t.dateFin))} : plus de nouveaux tickets.${t.tirage ? ` Tirage le ${proEscape(tombolaDateFr(t.tirage))}.` : ""}`; return; }
+  el.innerHTML = `🎟️ <strong>Tombola en cours</strong>${t.dateFin ? ` jusqu'au <strong>${proEscape(tombolaDateFr(t.dateFin))}</strong>` : ""}${t.lot ? ` • à gagner : <strong>${proEscape(t.lot)}</strong>` : ""} • ${proEscape(tombolaRegleTexte(t))}${t.tirage ? ` • tirage le ${proEscape(tombolaDateFr(t.tirage))}` : ""}. <em>Pense à imprimer le ticket : le numéro est à la suite.</em>`;
 }
 
 // =====================================================================
@@ -233,7 +238,8 @@ function renderTombolaView() {
     actuelle = `
       <div class="payment-section">
         <h3 style="margin-top:0;">🎟️ ${esc(t.nom || "Tombola")} <span class="badge-ok" style="font-size:12px;">en cours</span></h3>
-        <p style="margin:4px 0;">🎁 À gagner : <strong>${esc(t.lot || "—")}</strong>${t.tirage ? ` • 🎲 tirage le <strong>${esc(tombolaDateFr(t.tirage))}</strong>` : ""}</p>
+        ${tombolaFinie(t) ? `<p class="pro-error" style="margin:4px 0;">⏳ Date de fin passée (${esc(tombolaDateFr(t.dateFin))}) : plus aucun ticket n'est donné. Fais le tirage puis « Terminer la tombola ».</p>` : ""}
+        <p style="margin:4px 0;">🎁 À gagner : <strong>${esc(t.lot || "—")}</strong>${t.dateFin ? ` • ⏳ fin le <strong>${esc(tombolaDateFr(t.dateFin))}</strong>` : ""}${t.tirage ? ` • 🎲 tirage le <strong>${esc(tombolaDateFr(t.tirage))}</strong>` : ""}</p>
         <p class="help-text" style="margin:0 0 8px;">Règle : ${esc(tombolaRegleTexte(t))}${t.gros ? "" : " (hors ventes en gros)"} • depuis le ${esc(fmtDateFr(t.debut || ""))}</p>
         <div class="dashboard-summary">
           <div class="card"><div class="label">Tickets distribués</div><div class="value">${T.length}</div></div>
@@ -295,6 +301,7 @@ function tombolaFormulaire() {
     <div class="form-grid">
       <label>Nom de la tombola *<input type="text" id="tb-nom" value="${v("nom", "Grande tombola BSK")}" /></label>
       <label>Lot à gagner *<input type="text" id="tb-lot" value="${v("lot")}" placeholder="Ex : coffret parfum + brume" /></label>
+      <label>Fin de la tombola (dernier jour pour avoir un ticket) *<input type="date" id="tb-datefin" value="${v("dateFin")}" /></label>
       <label>Date du tirage<input type="date" id="tb-tirage" value="${v("tirage")}" /></label>
       <label>Règle
         <select id="tb-mode" onchange="document.querySelectorAll('.tb-tranche').forEach((x) => x.classList.toggle('hidden', this.value !== 'tranche'))">
@@ -325,9 +332,13 @@ async function tombolaEnregistrer() {
   const $ = (i) => document.getElementById(i);
   const nom = $("tb-nom").value.trim(), lot = $("tb-lot").value.trim();
   if (!nom || !lot) return alert("Indique le nom de la tombola et le lot à gagner.");
+  const dateFin = $("tb-datefin").value;
+  if (!dateFin) return alert("Indique la date de fin de la tombola.");
+  if ($("tb-tirage").value && $("tb-tirage").value < dateFin) return alert("Le tirage doit avoir lieu le jour de la fin ou après.");
   const champs = {
     nom, lot,
-    tirage: $("tb-tirage").value,
+    tirage: $("tb-tirage").value || dateFin,
+    dateFin,
     mode: $("tb-mode").value,
     min: Math.max(0, Number($("tb-min").value) || 0),
     tranche: Math.max(1, Number($("tb-tranche").value) || 10000),
@@ -373,6 +384,7 @@ async function tombolaTerminer(id) {
 async function tombolaDonnerManuel() {
   const t = tombolaActive();
   if (!t) return;
+  if (tombolaFinie(t)) return alert(`La tombola est finie depuis le ${tombolaDateFr(t.dateFin)} : on ne peut plus donner de ticket.`);
   const client = (prompt("Nom du client :", "") || "").trim();
   if (!client) return;
   const tel = (prompt("Téléphone (facultatif) :", "") || "").trim();
@@ -381,7 +393,7 @@ async function tombolaDonnerManuel() {
   if (!numeros) return alert("⚠️ Impossible d'obtenir les numéros (pas d'internet ?). Réessaie dans un instant.");
   renderTombolaView();
   if (confirm(`✅ ${numeros.length > 1 ? "Numéros" : "Numéro"} ${numeros.map(tombolaNum).join(", ")} pour ${client}.\n\nImprimer le ticket tombola ?`)) {
-    tombolaImprimerSeul({ nom: t.nom, lot: t.lot, tirage: t.tirage, numeros, client });
+    tombolaImprimerSeul({ nom: t.nom, lot: t.lot, tirage: t.tirage, dateFin: t.dateFin, numeros, client });
   }
 }
 
@@ -400,7 +412,7 @@ function tombolaReimprimer(numero) {
   const x = tomb.tickets.find((k) => k.tombola === t.id && k.numero === numero);
   if (!x) return;
   const numeros = tomb.tickets.filter((k) => k.tombola === t.id && k.vente === x.vente).map((k) => k.numero).sort((a, b) => a - b);
-  tombolaImprimerSeul({ nom: t.nom, lot: t.lot, tirage: t.tirage, numeros, client: x.client });
+  tombolaImprimerSeul({ nom: t.nom, lot: t.lot, tirage: t.tirage, dateFin: t.dateFin, numeros, client: x.client });
 }
 
 // ---------- 🎲 tirage au sort ----------

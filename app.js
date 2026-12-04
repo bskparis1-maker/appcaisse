@@ -1625,6 +1625,7 @@ function buildTicketHtml(o) {
   .tb-titre { font-size: 17px; font-weight: 900; letter-spacing: 1px; }
   .tb-lot { font-size: 13px; font-weight: 700; margin: 4px 0; }
   .tb-num { font-size: 30px; font-weight: 900; letter-spacing: 2px; margin: 4px 0; }
+  .tb-fin { font-size: 13px; font-weight: 800; margin: 4px 0 2px; }
   .actions { text-align: center; margin: 12px 0 4px; }
   .actions button { padding: 8px 16px; font-size: 14px; border-radius: 999px; border: 1px solid #111; background: #111; color: #fff; cursor: pointer; margin: 3px; }
   .actions button.pos { background: #f97316; border-color: #f97316; }

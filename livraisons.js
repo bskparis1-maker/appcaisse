@@ -206,10 +206,15 @@ function livRendreListe() {
   const box = document.getElementById("liv-liste-cmd");
   // ✅ commandes livrées dont la vente manque : signalées en haut, quel que soit le filtre
   const manquantes = liv.commandes.filter(livVenteManquante);
-  const alerte = manquantes.length
+  const sansVenteBoutique = liv.commandes.filter(livPayeBoutiqueSansVente);
+  const alerteBoutique = sansVenteBoutique.length
+    ? `<div class="liv-alerte-vente">⚠️ <strong>${sansVenteBoutique.length} commande(s) marquée(s) « Déjà payé en boutique » sans vente en boutique</strong> : l'argent et le stock ne sont comptés nulle part. ${sansVenteBoutique.map((c) => proEscape(c["ID"]) + " (" + proEscape(c["Client"]) + ", " + fmt(Number(c["Sous-total"]) || 0) + " F)").join(", ")}.
+        ${sansVenteBoutique.map((c) => `<button class="primary-btn small-btn" onclick="livCorrigerPayeBoutique(${livJs(c["ID"])})">🔧 Corriger ${proEscape(c["ID"])}</button>`).join(" ")}</div>`
+    : "";
+  const alerte = alerteBoutique + (manquantes.length
     ? `<div class="liv-alerte-vente">⚠️ <strong>${manquantes.length} commande(s) livrée(s) sans vente dans la caisse</strong> : ${manquantes.map((c) => proEscape(c["ID"]) + " (" + proEscape(c["Client"]) + ")").join(", ")}.
         ${manquantes.map((c) => `<button class="primary-btn small-btn" onclick="livReparerVente(${livJs(c["ID"])})">➕ ${proEscape(c["ID"])}</button>`).join(" ")}</div>`
-    : "";
+    : "");
   if (!L.length) { box.innerHTML = alerte + `<div class="task-empty">Aucune commande ici${fdDu || fdAu ? " pour ces dates" : ""}.</div>`; return; }
 
   // ✅ résumé de la période choisie
@@ -342,7 +347,7 @@ async function livFinaliser(c, { date = null, stock = true } = {}) {
   const sale = livConstruireVente(c, date);
   let r;
   try {
-    r = await livApi("livrer", { id, sale });
+    r = await livApi("livrer", c.__paiementCorrige ? { id, sale, paiement: c["Paiement"] } : { id, sale });
   } catch (e) {
     if (/Action inconnue/i.test(e.message)) {
       alert("⚠️ Le script Google (Code.gs) n'est pas à jour : remplace-le puis « Nouvelle version ». Rien n'a été enregistré.");
@@ -395,6 +400,65 @@ function livVenteManquante(c) {
   return !(sales || []).some((s) => String(s.discountReason || "") === `Livraison ${c["ID"]}`);
 }
 
+// ✅ 04/12 : commande « Déjà payé en boutique » alors qu'AUCUNE vente en boutique n'existe pour ce client
+// (l'argent et le stock ne sont alors comptés nulle part)
+const LIV_BOUTIQUE_OK_KEY = "bsk_liv_paye_boutique_ok"; // commandes vérifiées à la main (« la vente existe »)
+function livVenteBoutiqueTrouvee(c) {
+  const k = clientPhoneKey(c["Téléphone"]);
+  const idClient = String(c["ID client"] || "");
+  const j0 = String(c["Créée le"] || "").slice(0, 10);
+  const j1 = String(c["Livrée le"] || c["Créée le"] || "").slice(0, 10);
+  const avant = (() => { const d = new Date(j0 + "T12:00:00"); d.setDate(d.getDate() - 3); return toLocalDateStr(d); })();
+  const montant = Number(c["Sous-total"]) || 0;
+  return (sales || []).some((s) => {
+    const r = String(s.discountReason || "");
+    if (r === `Livraison ${c["ID"]}`) return true; // vente rattrapée
+    if (isRefundSale(s) || /^Livraison CMD-/.test(r)) return false;
+    const jour = toLocalDateStr(new Date(s.date));
+    if (jour < avant || jour > j1) return false;
+    const memeClient = (idClient && String(s.clientId) === idClient) || (k.length >= 9 && clientPhoneKey(s.clientPhone) === k);
+    return memeClient || (montant > 0 && Number(s.total) === montant);
+  });
+}
+function livPayeBoutiqueSansVente(c) {
+  if (!c || c["Statut"] !== "Livrée" || livMethod(c["Paiement"])) return false;
+  if (!window.ventesChargees) return false;
+  if (String(c["Livrée le"] || "").slice(0, 10) < "2026-12-01") return false;
+  try { if ((JSON.parse(localStorage.getItem(LIV_BOUTIQUE_OK_KEY) || "[]")).includes(c["ID"])) return false; } catch (e) {}
+  return !livVenteBoutiqueTrouvee(c);
+}
+// choix du vrai paiement (ou « la vente existe bien »)
+function livDemanderVraiPaiement(c) {
+  const rep = prompt(`Commande ${c["ID"]} (${c["Client"]}, ${fmt(Number(c["Sous-total"]) || 0)} F) : aucune vente en boutique trouvée pour ce client.\n\nComment a-t-il payé ?\n1 = Espèces\n2 = Wave\n3 = Orange Money\n4 = Il a bien payé en boutique (la vente existe, ne plus signaler)`, "");
+  if (rep === null) return null;
+  const n = String(rep).trim();
+  if (n === "4") return "ok";
+  return { "1": "Espèces à la livraison", "2": "Wave", "3": "Orange Money" }[n] || null;
+}
+async function livCorrigerPayeBoutique(id) {
+  const c = livParId(id);
+  if (!c || !livPayeBoutiqueSansVente(c)) { alert("Cette commande n'a plus besoin de correction."); return livRendre(); }
+  if (!stockPret()) return;
+  const choix = livDemanderVraiPaiement(c);
+  if (!choix) return;
+  if (choix === "ok") {
+    try { const L = JSON.parse(localStorage.getItem(LIV_BOUTIQUE_OK_KEY) || "[]"); L.push(c["ID"]); localStorage.setItem(LIV_BOUTIQUE_OK_KEY, JSON.stringify(L)); } catch (e) {}
+    return livRendre();
+  }
+  const lignes = livProduits(c);
+  const stock = confirm(`Enregistrer la vente de ${fmt(Number(c["Sous-total"]) || 0)} F en ${choix} ?\n\nRetirer aussi ces produits du stock ?\n${lignes.map((l) => l.qte + " × " + l.nom).join("\n")}\n\nOK = oui (conseillé : le stock n'a pas baissé)\nAnnuler = non`);
+  const c2 = { ...c, Paiement: choix, __paiementCorrige: true };
+  const m = String(c["Livrée le"] || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  const date = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])).toISOString() : null;
+  const res = await livFinaliser(c2, { date, stock });
+  if (!res) return;
+  c["Paiement"] = choix;
+  await livCharger(true);
+  updateSalesViewForSelectedDate();
+  refreshProIfVisible();
+  alert(res.r.venteDeja ? "✅ La vente existait déjà : rien n'a été ajouté." : `✅ Vente de ${fmt(res.sale.total)} F enregistrée${stock ? ", stock diminué" : ""}.`);
+}
+
 async function livReparerVente(id) {
   const c = livParId(id);
   if (!c || !livVenteManquante(c)) { alert("Cette commande a déjà sa vente."); return livRendre(); }
@@ -442,6 +506,20 @@ async function livLivree(id) {
     }
   }
 
+  // ✅ « Déjà payé en boutique » mais aucune vente en boutique : on demande le vrai paiement
+  let cLiv = c;
+  if (!method && !livVenteBoutiqueTrouvee(c)) {
+    const choix = livDemanderVraiPaiement(c);
+    if (!choix) return;
+    if (choix !== "ok") {
+      cLiv = { ...c, Paiement: choix, __paiementCorrige: true };
+      if (!confirm(`Commande ${id} livrée à ${c["Client"]} ?\n\n• Vente de ${fmt(livMontantBoutique(cLiv))} FCFA en ${choix} ajoutée aux ventes du jour\n• Stock diminué`)) return;
+      const res0 = await livFinaliser(cLiv, { stock: true });
+      if (!res0) return;
+      renderProductsForSale(); updateSalesViewForSelectedDate(); refreshProIfVisible();
+      return livCharger(true);
+    }
+  }
   const resume = (method
     ? `• Vente de ${fmt(livMontantBoutique(c))} FCFA en ${formatPaymentMethod(method)} ajoutée aux ventes du jour\n• Stock diminué\n`
     : `• Paiement déjà fait en boutique : pas de nouvelle vente\n`) +
