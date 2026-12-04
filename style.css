@@ -1560,3 +1560,6 @@ nav .nav-badge.live-direct { font-weight: 700; }
 .client-achat-ligne.total { font-weight: 700; border-top: 1px dashed #e5e7eb; margin-top: 4px; padding-top: 4px; }
 .client-achat-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .client-achat-btns button { width: auto !important; margin: 0 !important; }
+
+/* ✅ 04/12 : remise des règles dans les commandes */
+.liv-remise { display: inline-block; font-size: 14px; font-weight: 600; color: #be185d; background: #fdf2f8; border-radius: 8px; padding: 2px 8px; margin-bottom: 4px; }

@@ -337,15 +337,16 @@ function livConstruireVente(c, date = null) {
     return { productId: p ? p.id : 0, name: p ? p.name : l.nom, qty: Number(l.qte) || 0, price: Number(l.prix) || 0, lineTotal: (Number(l.prix) || 0) * (Number(l.qte) || 0) };
   });
   if (frais > 0) items.push({ productId: 0, name: "Frais de livraison", qty: 1, price: frais, lineTotal: frais });
-  const total = items.reduce((s, i) => s + i.lineTotal, 0);
+  const remise = Math.min(livRemise(c), items.reduce((s, i) => s + i.lineTotal, 0));
+  const total = items.reduce((s, i) => s + i.lineTotal, 0) - remise; // ✅ remise des règles de Pro
   return {
     id: Date.now(),
     date: date || new Date().toISOString(),
-    baseTotal: total,
     total,
     items,
     paymentMethod: method,
-    promoDiscount: 0, manualDiscount: 0, birthdayDiscount: 0, discountAmount: 0,
+    promoDiscount: remise, manualDiscount: 0, birthdayDiscount: 0, discountAmount: remise,
+    baseTotal: total + remise,
     discountReason: `Livraison ${c["ID"]}`,
     clientId: c["ID client"] || "",
     clientName: c["Client"] || "",
@@ -618,7 +619,7 @@ async function livTicket(id) {
     ],
     lignes: livProduits(c).map((l) => ({ nom: l.nom, qte: l.qte, prix: l.prix })),
     recap: [
-      ["Produits", fmt(c["Sous-total"]) + " F"],
+      ...(livRemise(c) ? [["Produits", fmt(livProduitsBrut(c)) + " F"], [`Remise${c["Détail remise"] ? " (" + String(c["Détail remise"]).replace(/ −[\d\s  ]+F/g, "") + ")" : ""}`, "- " + fmt(livRemise(c)) + " F", "small"], ["Produits après remise", fmt(c["Sous-total"]) + " F"]] : [["Produits", fmt(c["Sous-total"]) + " F"]]),
       clientPaie
         ? [livPayeur(c) === "partage" ? "Livraison (votre part, au livreur)" : "Livraison (à payer au livreur)", fmt(frais) + " F"]
         : ["Livraison", frais > 0 ? fmt(frais) + " F" : (livCout(c) > 0 ? "Offerte" : "0 F")]
@@ -751,10 +752,26 @@ function livChoisirPayeur(p) {
   livCalculer();
 }
 
+// ✅ 04/12 : règles de remise de Pro (« 2 à 15 000 F »…) appliquées aux commandes, comme en caisse
+function livRemiseLignes(lignes) {
+  if (typeof calculerReglesRemise !== "function") return { total: 0, detail: [], texte: "" };
+  const panier = lignes.map((l) => {
+    const p = products.find((x) => String(x.id) === String(l.productId)) || products.find((x) => proKey(x.name) === proKey(l.nom));
+    return { productId: p ? p.id : l.productId, name: l.nom, price: Number(l.prix) || 0, basePrice: p ? Number(p.price) || 0 : Number(l.prix) || 0, qty: Number(l.qte) || 0 };
+  });
+  const r = calculerReglesRemise(panier);
+  return { total: Math.round(r.total || 0), detail: r.detail || [], texte: (r.detail || []).map((d) => `${d.nom} −${fmt(d.montant)} F`).join(", ") };
+}
+const livRemise = (c) => Number(c["Remise"]) || 0;
+const livProduitsBrut = (c) => livProduits(c).reduce((t, l) => t + (Number(l.qte) || 0) * (Number(l.prix) || 0), 0);
+
 function livCalculer() {
   const prixEl = document.getElementById("liv-prix");
   if (!prixEl) return;
-  const st = livLignes().reduce((s, l) => s + l.qte * l.prix, 0);
+  const lignesF = livLignes();
+  const brut = lignesF.reduce((s, l) => s + l.qte * l.prix, 0);
+  const rem = livRemiseLignes(lignesF);
+  const st = brut - rem.total;
   const t = livParts();
   document.querySelectorAll("#liv-payeur-btns .pay-mode").forEach((b) => b.classList.toggle("active", b.dataset.payeur === t.payeur));
   document.getElementById("liv-part-wrap").classList.toggle("hidden", t.payeur !== "partage");
@@ -766,7 +783,8 @@ function livCalculer() {
         ? `🏪 Livraison offerte : la boutique paie <strong>${fmt(t.prix)} F</strong> au livreur, retirés de la caisse quand la commande est livrée.`
         : `🤝 Client : <strong>${fmt(t.client)} F</strong> au livreur • Boutique : <strong>${fmt(t.boutique)} F</strong>, retirés de la caisse quand la commande est livrée.`;
   document.getElementById("liv-total").innerHTML =
-    `Le client paie : produits ${fmt(st)}${t.client ? ` + livraison ${fmt(t.client)}` : ""} = <strong>${fmt(st + t.client)} FCFA</strong>` +
+    (rem.total ? `<span class="liv-remise">🏷️ ${proEscape(rem.texte)}</span><br>` : "") +
+    `Le client paie : produits ${rem.total ? `${fmt(brut)} − remise ${fmt(rem.total)}` : fmt(st)}${t.client ? ` + livraison ${fmt(t.client)}` : ""} = <strong>${fmt(st + t.client)} FCFA</strong>` +
     `<br><span class="help-text">Dans la caisse à la livraison : +${fmt(st)} FCFA (produits)` +
     (t.boutique ? ` − ${fmt(t.boutique)} FCFA (part boutique pour le livreur, dans Frais)` : "") + `</span>`;
 }
@@ -921,7 +939,10 @@ async function livEnregistrer() {
     livreur: $("liv-livreur").value,
     note: $("liv-note").value.trim(),
     source: liv.source,
-    liveId
+    liveId,
+    // ✅ remise des règles de Pro (le serveur l'enlève du sous-total)
+    remise: livRemiseLignes(lignes).total,
+    remiseDetail: livRemiseLignes(lignes).texte
   };
 
   const btn = $("liv-btn-save");
@@ -931,7 +952,7 @@ async function livEnregistrer() {
     const r = await livApi("save", { commande });
     // ✅ tombola : numéro donné dès l'enregistrement (imprimé avec le bon de livraison)
     const cTb = { ID: r.id, Client: commande.client, "Téléphone": commande.telephone, Paiement: commande.paiement, Statut: "En attente",
-      "Sous-total": lignes.reduce((t, l) => t + (Number(l.qte) || 0) * (Number(l.prix) || 0), 0) };
+      "Sous-total": lignes.reduce((t, l) => t + (Number(l.qte) || 0) * (Number(l.prix) || 0), 0) - commande.remise };
     const nbTb = typeof tombolaCommandeEligible === "function" ? tombolaCommandeEligible(cTb) : 0;
     if (nbTb && !livTombola(cTb)) tombolaApresCommande(cTb);
     const veutTicket = confirm(`✅ Commande ${r.id} enregistrée.${nbTb ? `\n🎟️ Tombola : ${nbTb} ticket${nbTb > 1 ? "s" : ""} pour ce client (imprimé${nbTb > 1 ? "s" : ""} avec le bon).` : ""}\n\nGénérer le bon de livraison (ticket) ?`);
