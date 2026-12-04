@@ -85,7 +85,9 @@ async function tombolaAttribuer(dem) {
       ventes[dem.vente] = { tombola: dem.tombola, numeros: r.numeros };
       tombolaEcrireJson(TOMBOLA_VENTES_KEY, ventes);
       r.numeros.forEach((n) => {
-        if (!tomb.tickets.some((x) => x.tombola === dem.tombola && x.numero === n)) {
+        const ex = tomb.tickets.find((x) => x.tombola === dem.tombola && x.numero === n);
+        if (ex) ex.annule = false;
+        else {
           tomb.tickets.push({ numero: n, tombola: dem.tombola, date: dem.date, vente: dem.vente, montant: dem.montant, client: dem.client, tel: dem.tel });
         }
       });
@@ -134,16 +136,65 @@ function tombolaApresVente(sale) {
   return nb;
 }
 
+// ---------- ✅ 04/12 : commandes en livraison ----------
+// Le numéro est donné dès l'enregistrement de la commande et imprimé avec le bon de livraison.
+// Commande annulée / retournée / supprimée → ticket annulé (ne participe plus au tirage).
+// Commande « Déjà payé en boutique » : le client a déjà eu son ticket avec la vente en caisse.
+function tombolaCommandeEligible(c) {
+  const t = tombolaActive();
+  if (!t || tombolaFinie(t) || !c || !c["ID"]) return 0;
+  if (["Annulée", "Retournée"].includes(c["Statut"])) return 0;
+  if (/payé en boutique/i.test(String(c["Paiement"] || ""))) return 0;
+  return tombolaNbTickets(t, Number(c["Sous-total"]) || 0);
+}
+function tombolaApresCommande(c) {
+  const nb = tombolaCommandeEligible(c);
+  if (!nb) return null;
+  const t = tombolaActive();
+  const dem = { tombola: t.id, vente: String(c["ID"]), nb, montant: Number(c["Sous-total"]) || 0, client: c["Client"] || "", tel: c["Téléphone"] || "", date: new Date().toISOString() };
+  const p = tombolaAttribuer(dem);
+  tomb.enCours[dem.vente] = p.finally(() => { setTimeout(() => delete tomb.enCours[dem.vente], 60000); });
+  return p;
+}
+const tombolaDeCommande = (c) => (c ? tombolaDeVente({ id: c["ID"], clientName: c["Client"] || "" }) : null);
+
+const TOMBOLA_ANNUL_KEY = "bsk_tombola_annulations";
+async function tombolaAnnulerVente(vente) {
+  vente = String(vente);
+  // tout de suite sur cet appareil
+  tomb.tickets.forEach((x) => { if (x.vente === vente) x.annule = true; });
+  const carte = tombolaLireJson(TOMBOLA_VENTES_KEY, {});
+  if (carte[vente]) { delete carte[vente]; tombolaEcrireJson(TOMBOLA_VENTES_KEY, carte); }
+  tombolaRetirerAttente(vente);
+  tombolaEcrireLocal();
+  try {
+    const r = await tombolaApi("tombola_annuler", { vente });
+    if (!r || !r.ok) throw new Error((r && r.error) || "erreur");
+    const L = tombolaLireJson(TOMBOLA_ANNUL_KEY, []).filter((v) => v !== vente);
+    tombolaEcrireJson(TOMBOLA_ANNUL_KEY, L);
+    tombolaRendreSiVisible();
+    return r.numeros || [];
+  } catch (e) {
+    const L = tombolaLireJson(TOMBOLA_ANNUL_KEY, []);
+    if (!L.includes(vente)) { L.push(vente); tombolaEcrireJson(TOMBOLA_ANNUL_KEY, L); } // renvoyé plus tard
+    return null;
+  }
+}
+async function tombolaRenvoyerAnnulations() {
+  for (const v of tombolaLireJson(TOMBOLA_ANNUL_KEY, [])) { if ((await tombolaAnnulerVente(v)) === null) break; }
+}
+
 // numéros d'une vente (pour imprimer / réimprimer)
 function tombolaDeVente(sale) {
   if (!sale) return null;
   // ✅ vente rechargée depuis Google Sheets : l'identifiant de l'app est dans saleId
   const ids = [sale.saleId, sale.id].filter((x) => x !== undefined && x !== null && x !== "").map(String);
   const carte = tombolaLireJson(TOMBOLA_VENTES_KEY, {});
+  const annules = new Set(tomb.tickets.filter((x) => x.annule && ids.includes(String(x.vente))).map((x) => x.numero));
   const loc = ids.map((i) => carte[i]).find(Boolean);
-  let tId = loc && loc.tombola, numeros = loc && loc.numeros;
-  if (!numeros) {
-    const L = tomb.tickets.filter((x) => ids.includes(String(x.vente)));
+  let tId = loc && loc.tombola, numeros = loc && loc.numeros && loc.numeros.filter((n) => !annules.has(n));
+  if (!numeros || !numeros.length) {
+    const L = tomb.tickets.filter((x) => ids.includes(String(x.vente)) && !x.annule);
     if (L.length) { tId = L[0].tombola; numeros = L.map((x) => x.numero).sort((a, b) => a - b); }
   }
   if (!numeros || !numeros.length) return null;
@@ -215,6 +266,7 @@ function tombolaRendreSiVisible() {
   if (!document.getElementById("view-tombola")?.classList.contains("hidden") && isProUnlocked()) renderTombolaView();
   // ✅ onglet Ventes ouvert : affiche les boutons « 🎟️ Tombola » dès que les numéros sont connus
   if (!document.getElementById("view-ventes")?.classList.contains("hidden") && typeof updateSalesViewForSelectedDate === "function") updateSalesViewForSelectedDate();
+  if (!document.getElementById("view-livraisons")?.classList.contains("hidden") && typeof livRendreListe === "function") livRendreListe();
 }
 
 function renderTombolaView() {
@@ -229,10 +281,12 @@ function renderTombolaView() {
 
   let actuelle = "";
   if (t) {
-    const T = tomb.tickets.filter((x) => x.tombola === t.id);
+    const tousT = tomb.tickets.filter((x) => x.tombola === t.id);
+    const T = tousT.filter((x) => !x.annule);
+    const nbAnnules = tousT.length - T.length;
     const clientsUniques = new Set(T.map((x) => x.tel || x.client || x.vente)).size;
     const q = tomb.recherche.trim().toLowerCase();
-    const liste = T.filter((x) => !q || tombolaNum(x.numero).includes(q.replace(/^n°?\s*/, "")) || String(x.client).toLowerCase().includes(q) || String(x.tel).includes(q))
+    const liste = tousT.filter((x) => !q || tombolaNum(x.numero).includes(q.replace(/^n°?\s*/, "")) || String(x.client).toLowerCase().includes(q) || String(x.tel).includes(q))
       .sort((a, b) => b.numero - a.numero);
     const gagnants = t.gagnants || [];
     actuelle = `
@@ -242,7 +296,7 @@ function renderTombolaView() {
         <p style="margin:4px 0;">🎁 À gagner : <strong>${esc(t.lot || "—")}</strong>${t.dateFin ? ` • ⏳ fin le <strong>${esc(tombolaDateFr(t.dateFin))}</strong>` : ""}${t.tirage ? ` • 🎲 tirage le <strong>${esc(tombolaDateFr(t.tirage))}</strong>` : ""}</p>
         <p class="help-text" style="margin:0 0 8px;">Règle : ${esc(tombolaRegleTexte(t))}${t.gros ? "" : " (hors ventes en gros)"} • depuis le ${esc(fmtDateFr(t.debut || ""))}</p>
         <div class="dashboard-summary">
-          <div class="card"><div class="label">Tickets distribués</div><div class="value">${T.length}</div></div>
+          <div class="card"><div class="label">Tickets valables</div><div class="value">${T.length}</div>${nbAnnules ? `<div class="sub">+ ${nbAnnules} annulé(s) (commandes annulées)</div>` : ""}</div>
           <div class="card"><div class="label">Participants</div><div class="value">${clientsUniques}</div><div class="sub">achats différents / clients</div></div>
           <div class="card"><div class="label">Dernier numéro</div><div class="value">${T.length ? tombolaNum(Math.max(...T.map((x) => x.numero))) : "—"}</div></div>
           <div class="card"><div class="label">Gagnants tirés</div><div class="value">${gagnants.length}</div></div>
@@ -265,11 +319,11 @@ function renderTombolaView() {
         <input type="search" id="tombola-recherche" placeholder="Chercher un numéro, un nom ou un téléphone…" value="${esc(tomb.recherche)}" oninput="tomb.recherche=this.value;renderTombolaView();document.getElementById('tombola-recherche').focus();" style="width:100%;margin-bottom:8px;" />
         ${liste.length ? `<div class="table-wrapper"><table><thead><tr><th>N°</th><th>Date</th><th>Client</th><th>Achat</th><th></th></tr></thead><tbody>
           ${liste.slice(0, 100).map((x) => `<tr>
-            <td data-label="N°"><strong>${tombolaNum(x.numero)}</strong>${gagnants.some((g) => g.numero === x.numero) ? " 🏆" : ""}</td>
+            <td data-label="N°"><strong style="${x.annule ? "text-decoration:line-through;color:#9ca3af;" : ""}">${tombolaNum(x.numero)}</strong>${x.annule ? ` <small class="text-neg">annulé</small>` : ""}${gagnants.some((g) => g.numero === x.numero) ? " 🏆" : ""}${/^CMD-/.test(x.vente) ? `<br><small>🛵 ${esc(x.vente)}</small>` : ""}</td>
             <td data-label="Date">${esc(x.date ? new Date(x.date).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "")}</td>
             <td data-label="Client">${esc(x.client || "—")}${x.tel ? `<br><small>${esc(x.tel)}</small>` : ""}</td>
             <td data-label="Achat">${x.montant ? fmt(x.montant) + " F" : "—"}</td>
-            <td><button class="secondary-btn small-btn" onclick="tombolaReimprimer(${Number(x.numero)})">🖨️</button></td>
+            <td>${x.annule ? "" : `<button class="secondary-btn small-btn" onclick="tombolaReimprimer(${Number(x.numero)})">🖨️</button>`}</td>
           </tr>`).join("")}
         </tbody></table></div>${liste.length > 100 ? `<p class="help-text">100 premiers affichés sur ${liste.length} : utilise la recherche.</p>` : ""}`
         : `<div class="task-empty">${q ? "Aucun ticket trouvé." : "Aucun ticket pour l'instant : les numéros sont donnés à chaque vente en caisse."}</div>`}
@@ -288,7 +342,7 @@ function renderTombolaView() {
     ${anciennes.length ? `<div class="payment-section" style="margin-top:12px;"><h3 style="margin-top:0;">📚 Tombolas terminées</h3>
       <div class="table-wrapper"><table><thead><tr><th>Tombola</th><th>Lot</th><th>Tickets</th><th>Gagnant(s)</th></tr></thead><tbody>
       ${anciennes.map((x) => `<tr><td>${esc(x.nom)}<br><small>${esc(fmtDateFr(x.debut || ""))} → ${esc(fmtDateFr(x.fin || x.tirage || ""))}</small></td><td>${esc(x.lot || "")}</td>
-        <td>${tomb.tickets.filter((k) => k.tombola === x.id).length}</td>
+        <td>${tomb.tickets.filter((k) => k.tombola === x.id && !k.annule).length}</td>
         <td>${(x.gagnants || []).map((g) => `N° ${tombolaNum(g.numero)} ${esc(g.client || "")} ${esc(g.tel || "")}`).join("<br>") || "—"}</td></tr>`).join("")}
       </tbody></table></div></div>` : ""}`;
 }
@@ -411,7 +465,7 @@ function tombolaReimprimer(numero) {
   if (!t) return;
   const x = tomb.tickets.find((k) => k.tombola === t.id && k.numero === numero);
   if (!x) return;
-  const numeros = tomb.tickets.filter((k) => k.tombola === t.id && k.vente === x.vente).map((k) => k.numero).sort((a, b) => a - b);
+  const numeros = tomb.tickets.filter((k) => k.tombola === t.id && k.vente === x.vente && !k.annule).map((k) => k.numero).sort((a, b) => a - b);
   tombolaImprimerSeul({ nom: t.nom, lot: t.lot, tirage: t.tirage, dateFin: t.dateFin, numeros, client: x.client });
 }
 
@@ -425,7 +479,7 @@ async function tombolaTirage() {
   const t = tombolaActive();
   if (tombolaLireJson(TOMBOLA_ATTENTE_KEY, []).length && !confirm("⚠️ Des achats attendent encore leur numéro sur cet appareil : ils ne participeront pas à ce tirage.\n\nContinuer quand même ?")) return;
   const dejaGagnants = new Set((t.gagnants || []).map((g) => g.numero));
-  const urne = tomb.tickets.filter((x) => x.tombola === t.id && !dejaGagnants.has(x.numero));
+  const urne = tomb.tickets.filter((x) => x.tombola === t.id && !x.annule && !dejaGagnants.has(x.numero));
   if (!urne.length) return alert("Aucun ticket dans l'urne.");
 
   document.getElementById("tombola-tirage-modal")?.remove();
@@ -480,5 +534,5 @@ async function tombolaTirage() {
 // ---------- démarrage ----------
 tombolaLireLocal();
 setTimeout(() => { tombolaBandeau(); tombolaCharger().then(tombolaRenvoyerAttente); }, 1500);
-setInterval(() => { tombolaRenvoyerAttente(); }, 30000);
+setInterval(() => { tombolaRenvoyerAttente(); tombolaRenvoyerAnnulations(); }, 30000);
 setInterval(() => { if (!document.hidden) tombolaCharger(); }, 5 * 60000);

@@ -264,6 +264,8 @@ function livRendreListe() {
           ${!livree ? `<select onchange="livStatut(${id},this.value)">${statuts}</select>` : ""}
           ${!livree ? `<select onchange="livChangerLivreur(${id},this.value)">${livs}</select>` : ""}
           <button class="secondary-btn small-btn" onclick="livTicket(${id})">🧾 Ticket</button>
+          ${livTombola(c) ? `<button class="secondary-btn small-btn" onclick="livImprimerTombola(${id})">🎟️ ${livTombola(c).numeros.map(tombolaNum).join(", ")}</button>` : ""}
+          ${livTombolaPossible(c) ? `<button class="secondary-btn small-btn" onclick="livDonnerTombola(${id})">🎟️ Donner le ticket</button>` : ""}
           ${wa ? `<button class="secondary-btn small-btn" onclick="livWhatsappClient(${id})">💬 Client</button>` : ""}
           ${c["Livreur"] ? `<button class="secondary-btn small-btn" onclick="livEnvoyerLivreur(${id})">💬 Livreur</button>` : ""}
           ${!livree ? `<button class="secondary-btn small-btn" onclick="livModifier(${id})">✏️ Modifier</button>` : ""}
@@ -289,8 +291,18 @@ function livRemplirSelectSources(sel, premier) {
 
 // ---------- Actions sur une commande ----------
 async function livStatut(id, statut) {
+  const avant = livParId(id);
+  const etaitAnnulee = avant && ["Annulée", "Retournée"].includes(avant["Statut"]);
+  const tbAvant = avant && livTombola(avant);
+  if (["Annulée", "Retournée"].includes(statut) && tbAvant &&
+    !confirm(`Passer la commande ${id} en « ${statut} » ?\n\n🎟️ Son ticket de tombola (N° ${tbAvant.numeros.map(tombolaNum).join(", ")}) sera annulé : il ne participera plus au tirage.`)) return livRendre();
   try {
     await livApi("statut", { id, statut });
+    // ✅ tombola : commande annulée → ticket annulé ; commande réactivée → ticket de nouveau valable
+    if (typeof tombolaAnnulerVente === "function") {
+      if (["Annulée", "Retournée"].includes(statut)) tombolaAnnulerVente(id);
+      else if (etaitAnnulee) tombolaApresCommande({ ...avant, Statut: statut });
+    }
     await livCharger(true);
   } catch (e) { alert("⚠️ " + e.message); livRendre(); }
 }
@@ -306,7 +318,11 @@ async function livSupprimer(id) {
   const extra = c["Statut"] === "Livrée"
     ? "<br><small>⚠️ Déjà livrée : la vente et les frais restent dans la caisse. Supprime-les aussi dans Ventes / Frais si besoin.</small>" : "";
   if (!(await requireDeletePassword(`Supprimer la commande ${proEscape(id)} de ${proEscape(c["Client"])} ?${extra}`, true))) return;
-  try { await livApi("supprimer", { id, code: DELETE_PASSWORD }); await livCharger(true); }
+  try {
+    await livApi("supprimer", { id, code: DELETE_PASSWORD });
+    if (typeof tombolaAnnulerVente === "function") tombolaAnnulerVente(id); // ✅ son ticket de tombola est annulé
+    await livCharger(true);
+  }
   catch (e) { alert("⚠️ " + e.message); }
 }
 
@@ -374,6 +390,7 @@ async function livFinaliser(c, { date = null, stock = true } = {}) {
     lastTicketSale = sale;
     venteAjoutee = true;
   }
+
 
   // frais du livreur (part de la boutique), une seule fois
   const payeur = livPayeur(c);
@@ -544,10 +561,39 @@ async function livLivree(id) {
   await livCharger(true);
 }
 
-// ✅ Bon de livraison (même modèle que le ticket de caisse)
-function livTicket(id) {
+// ✅ 04/12 : tombola des commandes — numéro donné à l'enregistrement, imprimé avec le bon de livraison,
+// annulé si la commande est annulée / retournée / supprimée
+const livTombola = (c) => (typeof tombolaDeCommande === "function" ? tombolaDeCommande(c) : null);
+const livTombolaPossible = (c) => typeof tombolaCommandeEligible === "function" && !livTombola(c) && tombolaCommandeEligible(c) > 0;
+async function livAssurerTombola(c) {
+  if (!livTombolaPossible(c)) return livTombola(c);
+  await tombolaApresCommande(c);
+  return livTombola(c);
+}
+function livImprimerTombola(id) {
+  const c = livParId(id);
+  const o = c && livTombola(c);
+  if (!o) return alert("Pas de ticket de tombola pour cette commande.");
+  tombolaImprimerSeul(o);
+}
+async function livDonnerTombola(id) {
   const c = livParId(id);
   if (!c) return;
+  const o = await livAssurerTombola(c);
+  if (!o) return alert("Impossible d'obtenir le numéro (internet ?). Réessaie dans un instant.");
+  livRendreListe();
+  if (confirm(`🎟️ Numéro ${o.numeros.map(tombolaNum).join(", ")} pour ${c["Client"]}.\n\nImprimer le ticket de tombola ?`)) tombolaImprimerSeul(o);
+}
+
+// ✅ Bon de livraison (même modèle que le ticket de caisse)
+async function livTicket(id) {
+  const c = livParId(id);
+  if (!c) return;
+  let tombola = null;
+  if (typeof tombolaCommandeEligible === "function") {
+    tombola = livTombola(c);
+    if (!tombola && livTombolaPossible(c)) tombola = await Promise.race([livAssurerTombola(c), new Promise((r) => setTimeout(() => r(null), 6000))]);
+  }
   const frais = Number(c["Frais livraison"]) || 0;
   const clientPaie = livPayeur(c) !== "boutique"; // le client paie sa part de livraison au livreur
   const dejaPaye = c["Payé"] === "Oui" || !livMethod(c["Paiement"]);
@@ -581,7 +627,8 @@ function livTicket(id) {
     total: c["Total"],
     apresTotal: `<div class="row small"><span>Paiement</span><span>${proEscape(c["Paiement"])}</span></div>` + encaisser,
     bloc: ticketFideliteHtml(c["ID client"]),
-    noteBas: `<div class="signature"><div>Signature client</div><div>Livreur</div></div>`
+    noteBas: `<div class="signature"><div>Signature client</div><div>Livreur</div></div>`,
+    tombola // ✅ numéro(s) de tombola à la suite du bon (annulés si la commande est annulée)
   }));
 }
 
@@ -882,7 +929,12 @@ async function livEnregistrer() {
   btn.textContent = "⏳ Enregistrement…";
   try {
     const r = await livApi("save", { commande });
-    const veutTicket = confirm(`✅ Commande ${r.id} enregistrée.\n\nGénérer le bon de livraison (ticket) ?`);
+    // ✅ tombola : numéro donné dès l'enregistrement (imprimé avec le bon de livraison)
+    const cTb = { ID: r.id, Client: commande.client, "Téléphone": commande.telephone, Paiement: commande.paiement, Statut: "En attente",
+      "Sous-total": lignes.reduce((t, l) => t + (Number(l.qte) || 0) * (Number(l.prix) || 0), 0) };
+    const nbTb = typeof tombolaCommandeEligible === "function" ? tombolaCommandeEligible(cTb) : 0;
+    if (nbTb && !livTombola(cTb)) tombolaApresCommande(cTb);
+    const veutTicket = confirm(`✅ Commande ${r.id} enregistrée.${nbTb ? `\n🎟️ Tombola : ${nbTb} ticket${nbTb > 1 ? "s" : ""} pour ce client (imprimé${nbTb > 1 ? "s" : ""} avec le bon).` : ""}\n\nGénérer le bon de livraison (ticket) ?`);
     $("liv-id").value = "";
     livViderForm();
     liv.vue = "liste";
