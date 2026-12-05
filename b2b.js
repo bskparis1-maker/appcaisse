@@ -182,9 +182,11 @@ function b2bRendre() {
   b2bEtat();
   if (!document.getElementById("view-b2b")) return;
   document.querySelectorAll(".b2b-sub-btn").forEach((b) => b.classList.toggle("active", b.dataset.vue === b2b.vue));
-  ["fiches", "depots", "commandes", "caisse", "bord", "tarifs"].forEach((v) =>
+  ["fiches", "etabs", "revendeurs", "depots", "commandes", "caisse", "bord", "tarifs"].forEach((v) =>
     document.getElementById("b2b-" + v)?.classList.toggle("hidden", b2b.vue !== v));
   if (b2b.vue === "fiches") b2bRendreFiches();
+  if (b2b.vue === "etabs") b2bRendreCarte();
+  if (b2b.vue === "revendeurs") b2bRendreRevendeurs();
   if (b2b.vue === "depots") b2bRendreDepots();
   if (b2b.vue === "commandes") b2bRendreCommandes();
   if (b2b.vue === "caisse") b2bRendreCaisse();
@@ -195,10 +197,18 @@ function b2bRendre() {
 // =====================================================================
 // FICHES (prospects + clients)
 // =====================================================================
-function b2bOuvrirFiche(id) {
+function b2bOuvrirFiche(id, typeNouveau) {
   const c = id ? b2bClient(id) : null;
   const $ = (i) => document.getElementById(i);
   $("b2b-fiche-form").classList.remove("hidden");
+  $("b2b-f-type").value = c ? b2bType(c) : (typeNouveau || "Établissement");
+  $("b2b-f-lat").value = c ? c["Latitude"] || "" : "";
+  $("b2b-f-lng").value = c ? c["Longitude"] || "" : "";
+  $("b2b-f-lien").value = "";
+  $("b2b-f-carte").classList.add("hidden");
+  b2bTypeChange();
+  b2bPosAfficher();
+  setTimeout(() => $("b2b-fiche-form").scrollIntoView({ behavior: "smooth", block: "start" }), 30);
   $("b2b-fiche-titre").textContent = c ? "Modifier " + c["Établissement"] : "Nouvelle fiche";
   $("b2b-f-id").value = c ? c.ID : "";
   $("b2b-f-tel").value = c ? c["Téléphone"] : "";
@@ -240,6 +250,9 @@ async function b2bEnregistrerFiche(e) {
     "Adresse": $("b2b-f-adresse").value.trim(),
     "Statut": $("b2b-f-statut").value,
     "Note": $("b2b-f-note").value.trim(),
+    "Type": $("b2b-f-type").value,
+    "Latitude": $("b2b-f-type").value === "Revendeur" ? "" : $("b2b-f-lat").value,
+    "Longitude": $("b2b-f-type").value === "Revendeur" ? "" : $("b2b-f-lng").value,
     "Créé le": ex ? ex["Créé le"] : b2bNow(),
     "Mis à jour": b2bNow()
   };
@@ -288,7 +301,11 @@ function b2bRendreFiches() {
     .sort((a, b) => b.st.reste - a.st.reste || b.st.ca - a.st.ca || String(a.c["Établissement"]).localeCompare(String(b.c["Établissement"]), "fr"));
 
   if (!liste.length) { box.innerHTML = `<div class="task-empty">Aucune fiche. Ajoute ton premier prospect avec « + Nouvelle fiche ».</div>`; return; }
-  box.innerHTML = liste.map(({ c, st }) => {
+  box.innerHTML = liste.map(({ c, st }) => b2bCarteHtml(c, st)).join("");
+}
+
+// carte d'une fiche (Fiches, Revendeurs)
+function b2bCarteHtml(c, st) {
     const k = B2B_STATUT_CLS[c["Statut"]] || "attente";
     const id = b2bJs(c.ID);
     const wa = b2bWa(c["Téléphone"]);
@@ -296,9 +313,9 @@ function b2bRendreFiches() {
     return `<div class="liv-card liv-b-${k}">
       <div class="liv-top">
         <div>
-          <div class="liv-nom">${proEscape(c["Établissement"])}</div>
+          <div class="liv-nom">${b2bType(c) === "Revendeur" ? "🧑‍💼" : "🏪"} ${proEscape(c["Établissement"])}</div>
           <div class="liv-mut">👤 ${proEscape(c["Responsable"] || "—")} • 📞 ${proEscape(c["Téléphone"] || "—")}</div>
-          <div class="liv-mut">📍 ${proEscape(c["Adresse"] || "—")}</div>
+          <div class="liv-mut">📍 ${proEscape(c["Adresse"] || "—")}${b2bType(c) !== "Revendeur" && b2bPos(c) ? ` • <a href="#" onclick="b2bVoirSurCarte(${b2bJs(c.ID)});return false;">voir sur la carte</a>` : ""}</div>
           ${c["Note"] ? `<div class="liv-mut">📝 ${proEscape(c["Note"])}</div>` : ""}
         </div>
         <div class="liv-prix">
@@ -319,7 +336,6 @@ function b2bRendreFiches() {
         <button class="small-btn del-row" onclick="b2bSupprimerFiche(${id})">🗑️</button>
       </div>
     </div>`;
-  }).join("");
 }
 
 // =====================================================================
@@ -1056,3 +1072,197 @@ document.addEventListener("DOMContentLoaded", () => {
   const c = grosCase();
   if (c) c.checked = false;
 });
+
+
+// =====================================================================
+// ✅ 05/12 : ÉTABLISSEMENTS (carte de Dakar) et REVENDEURS
+// =====================================================================
+// Type d'une fiche : « Établissement » (lieu physique, sur la carte) ou « Revendeur » (sans boutique).
+// Les anciennes fiches sans type sont des établissements.
+const b2bType = (c) => (c && c["Type"] === "Revendeur" ? "Revendeur" : "Établissement");
+const B2B_DAKAR = [14.7167, -17.4677];
+const B2B_COULEURS = { "À contacter": "#6b7280", "Contacté": "#2563eb", "Intéressé": "#d97706", "Client": "#16a34a", "Pas intéressé": "#dc2626" };
+
+function b2bPos(c) {
+  const lat = parseFloat(String(c["Latitude"] || "").replace(",", "."));
+  const lng = parseFloat(String(c["Longitude"] || "").replace(",", "."));
+  return isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng) ? [lat, lng] : null;
+}
+
+// Leaflet (carte OpenStreetMap), chargé seulement quand on ouvre une carte
+let b2bLeafletPromesse = null;
+function b2bLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (b2bLeafletPromesse) return b2bLeafletPromesse;
+  b2bLeafletPromesse = new Promise((ok, ko) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";
+    document.head.appendChild(css);
+    const js = document.createElement("script");
+    js.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
+    js.onload = () => ok(window.L);
+    js.onerror = () => { b2bLeafletPromesse = null; ko(new Error("Carte indisponible (pas d'internet ?)")); };
+    document.head.appendChild(js);
+  });
+  return b2bLeafletPromesse;
+}
+function b2bFondCarte(L, carte) {
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "© OpenStreetMap"
+  }).addTo(carte);
+}
+
+// ---------- vue carte ----------
+const b2bCarteEtat = { carte: null, couche: null, filtre: "", marqueurs: {} };
+async function b2bRendreCarte() {
+  const etabs = b2b.data.B2B_Clients.filter((c) => b2bType(c) === "Établissement");
+  const f = b2bCarteEtat.filtre;
+  const compte = (st) => etabs.filter((c) => !st || c["Statut"] === st).length;
+  document.getElementById("b2b-carte-seg").innerHTML = ["", ...B2B_STATUTS].map((st) =>
+    `<button class="secondary-btn small-btn ${st === f ? "active" : ""}" onclick="b2bCarteEtat.filtre=${b2bJs(st)};b2bRendreCarte()">${st || "Tous"} (${compte(st)})</button>`).join("");
+  document.getElementById("b2b-carte-legende").innerHTML = B2B_STATUTS.map((st) =>
+    `<span><i style="background:${B2B_COULEURS[st]}"></i>${proEscape(st)}</span>`).join("");
+  const visibles = etabs.filter((c) => !f || c["Statut"] === f);
+  const avecPos = visibles.filter(b2bPos);
+  const sansPos = visibles.filter((c) => !b2bPos(c));
+  document.getElementById("b2b-sans-pos").innerHTML = sansPos.length ? `<div class="payment-section" style="margin-top:10px;">
+      <h4 style="margin-top:0;">📍 ${sansPos.length} établissement(s) pas encore placé(s) sur la carte</h4>
+      <div class="b2b-sans-pos-liste">${sansPos.map((c) => `<div><strong>${proEscape(c["Établissement"])}</strong> <small>${proEscape(c["Adresse"] || "")}</small>
+        <button class="secondary-btn small-btn" onclick="b2bOuvrirFiche(${b2bJs(c.ID)})">📍 Placer</button></div>`).join("")}</div>
+    </div>` : "";
+
+  let L;
+  try { L = await b2bLeaflet(); }
+  catch (e) { document.getElementById("b2b-carte").innerHTML = `<div class="task-empty">⚠️ ${proEscape(e.message)}</div>`; return; }
+  const div = document.getElementById("b2b-carte");
+  if (!b2bCarteEtat.carte || b2bCarteEtat.carte.getContainer() !== div) {
+    div.innerHTML = "";
+    b2bCarteEtat.carte = L.map(div, { scrollWheelZoom: true }).setView(B2B_DAKAR, 12);
+    b2bFondCarte(L, b2bCarteEtat.carte);
+    b2bCarteEtat.couche = L.layerGroup().addTo(b2bCarteEtat.carte);
+  }
+  setTimeout(() => b2bCarteEtat.carte.invalidateSize(), 50); // l'onglet vient d'apparaître
+  b2bCarteEtat.couche.clearLayers();
+  b2bCarteEtat.marqueurs = {};
+  avecPos.forEach((c) => {
+    const st = b2bStatsClient(c.ID);
+    const pos = b2bPos(c);
+    const m = L.circleMarker(pos, { radius: 10, color: "#ffffff", weight: 2, fillColor: B2B_COULEURS[c["Statut"]] || "#6b7280", fillOpacity: 0.95 })
+      .bindPopup(`<div class="b2b-popup">
+        <strong>${proEscape(c["Établissement"])}</strong><br>
+        <span style="color:${B2B_COULEURS[c["Statut"]] || "#6b7280"};font-weight:600;">● ${proEscape(c["Statut"])}</span><br>
+        ${c["Responsable"] ? "👤 " + proEscape(c["Responsable"]) + "<br>" : ""}
+        ${c["Téléphone"] ? `📞 <a href="tel:${proEscape(clientPhoneKey(c["Téléphone"]))}">${proEscape(c["Téléphone"])}</a><br>` : ""}
+        ${c["Adresse"] ? "📍 " + proEscape(c["Adresse"]) + "<br>" : ""}
+        ${st.ca ? `Acheté : ${fmt(st.ca)} F<br>` : ""}${st.enDepotQte ? `📦 En dépôt : ${st.enDepotQte} pièce(s)<br>` : ""}${st.reste ? `<span style="color:#b91c1c;">Doit : ${fmt(st.reste)} F</span><br>` : ""}
+        <div class="b2b-popup-btns">
+          <a href="https://www.google.com/maps/dir/?api=1&destination=${pos[0]},${pos[1]}" target="_blank" rel="noopener">🧭 Itinéraire</a>
+          ${b2bWa(c["Téléphone"]) ? `<a href="https://wa.me/${b2bWa(c["Téléphone"])}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}
+          <a href="#" onclick="b2bOuvrirFiche(${proEscape(b2bJs(c.ID))});return false;">✏️ Fiche</a>
+        </div></div>`);
+    m.addTo(b2bCarteEtat.couche);
+    b2bCarteEtat.marqueurs[c.ID] = m;
+  });
+  if (b2bCarteEtat.focus && b2bCarteEtat.marqueurs[b2bCarteEtat.focus]) {
+    const m = b2bCarteEtat.marqueurs[b2bCarteEtat.focus];
+    b2bCarteEtat.carte.setView(m.getLatLng(), 16);
+    m.openPopup();
+    b2bCarteEtat.focus = null;
+  }
+}
+function b2bVoirSurCarte(id) {
+  b2bCarteEtat.filtre = "";
+  b2bCarteEtat.focus = id;
+  b2bNav("etabs");
+}
+
+// ---------- position dans le formulaire ----------
+function b2bTypeChange() {
+  const rev = document.getElementById("b2b-f-type").value === "Revendeur";
+  document.getElementById("b2b-f-etab-lib").textContent = rev ? "Nom du revendeur *" : "Établissement *";
+  document.getElementById("b2b-f-etab").placeholder = rev ? "Ex : Awa Diop (revend sur Instagram)" : "Ex : Salon Beauté Divine";
+  document.getElementById("b2b-f-pos-bloc").classList.toggle("hidden", rev);
+}
+function b2bPosAfficher() {
+  const lat = document.getElementById("b2b-f-lat").value, lng = document.getElementById("b2b-f-lng").value;
+  document.getElementById("b2b-f-pos-txt").innerHTML = lat && lng
+    ? `✅ placé (${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}) – <a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noopener">vérifier</a>`
+    : "pas encore placé";
+}
+function b2bPosMettre(lat, lng) {
+  document.getElementById("b2b-f-lat").value = Number(lat).toFixed(6);
+  document.getElementById("b2b-f-lng").value = Number(lng).toFixed(6);
+  b2bPosAfficher();
+  if (b2bMini.marqueur) b2bMini.marqueur.setLatLng([lat, lng]);
+}
+function b2bPosEffacer() {
+  document.getElementById("b2b-f-lat").value = "";
+  document.getElementById("b2b-f-lng").value = "";
+  if (b2bMini.marqueur) { b2bMini.marqueur.remove(); b2bMini.marqueur = null; }
+  b2bPosAfficher();
+}
+function b2bPosIci() {
+  if (!navigator.geolocation) return alert("Ce téléphone ne donne pas la position.");
+  const txt = document.getElementById("b2b-f-pos-txt");
+  txt.textContent = "⏳ recherche de la position…";
+  navigator.geolocation.getCurrentPosition(
+    (p) => { b2bPosMettre(p.coords.latitude, p.coords.longitude); if (p.coords.accuracy > 100) alert(`Position trouvée, mais peu précise (± ${Math.round(p.coords.accuracy)} m). Vérifie-la sur la carte.`); },
+    () => { b2bPosAfficher(); alert("Position refusée ou introuvable. Autorise la localisation, ou choisis sur la carte."); },
+    { enableHighAccuracy: true, timeout: 15000 }
+  );
+}
+// lien Google Maps / position partagée WhatsApp → coordonnées
+function b2bPosLien(t) {
+  const v = String(t || "");
+  const m = v.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || v.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/) ||
+    v.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || v.match(/^\s*(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)\s*$/);
+  if (m) { b2bPosMettre(parseFloat(m[1]), parseFloat(m[2])); return; }
+  if (/goo\.gl|maps\.app/.test(v)) document.getElementById("b2b-f-pos-txt").textContent = "⚠️ lien raccourci : ouvre-le, puis copie le lien complet (ou utilise « Choisir sur la carte »)";
+}
+const b2bMini = { carte: null, marqueur: null };
+async function b2bPosCarte() {
+  const div = document.getElementById("b2b-f-carte");
+  div.classList.remove("hidden");
+  let L;
+  try { L = await b2bLeaflet(); } catch (e) { div.innerHTML = `<div class="task-empty">⚠️ ${proEscape(e.message)}</div>`; return; }
+  const lat = parseFloat(document.getElementById("b2b-f-lat").value), lng = parseFloat(document.getElementById("b2b-f-lng").value);
+  const pos = isFinite(lat) && isFinite(lng) ? [lat, lng] : null;
+  if (!b2bMini.carte || b2bMini.carte.getContainer() !== div) {
+    div.innerHTML = "";
+    b2bMini.carte = L.map(div).setView(pos || B2B_DAKAR, pos ? 16 : 12);
+    b2bFondCarte(L, b2bMini.carte);
+    b2bMini.carte.on("click", (e) => {
+      if (!b2bMini.marqueur) b2bMini.marqueur = L.marker(e.latlng, { draggable: true }).addTo(b2bMini.carte)
+        .on("dragend", (ev) => b2bPosMettre(ev.target.getLatLng().lat, ev.target.getLatLng().lng));
+      b2bPosMettre(e.latlng.lat, e.latlng.lng);
+    });
+  } else b2bMini.carte.setView(pos || B2B_DAKAR, pos ? 16 : 12);
+  if (b2bMini.marqueur) { b2bMini.marqueur.remove(); b2bMini.marqueur = null; }
+  if (pos) b2bMini.marqueur = L.marker(pos, { draggable: true }).addTo(b2bMini.carte)
+    .on("dragend", (ev) => b2bPosMettre(ev.target.getLatLng().lat, ev.target.getLatLng().lng));
+  setTimeout(() => b2bMini.carte.invalidateSize(), 60);
+  const aide = document.getElementById("b2b-f-pos-txt");
+  if (!pos) aide.textContent = "touche l'emplacement de l'établissement sur la carte (zoome d'abord)";
+}
+
+// ---------- vue revendeurs ----------
+function b2bRendreRevendeurs() {
+  const box = document.getElementById("b2b-rev-liste");
+  if (!box) return;
+  const R = b2b.data.B2B_Clients.filter((c) => b2bType(c) === "Revendeur");
+  const q = (document.getElementById("b2b-rev-rech").value || "").trim().toLowerCase();
+  const qTel = clientPhoneKey(q);
+  const stats = R.map((c) => ({ c, st: b2bStatsClient(c.ID) }));
+  const tot = stats.reduce((t, x) => ({ ca: t.ca + x.st.ca, reste: t.reste + x.st.reste, dep: t.dep + x.st.enDepotValeur }), { ca: 0, reste: 0, dep: 0 });
+  const carte = (l, v, sub = "") => `<div class="card"><div class="label">${l}</div><div class="value">${v}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+  document.getElementById("b2b-rev-resume").innerHTML = R.length
+    ? carte("Revendeurs", R.length, `${R.filter((c) => c["Statut"] === "Client").length} client(s) actif(s)`) + carte("Ont acheté", fmt(tot.ca) + " F") +
+      carte("En dépôt chez eux", fmt(tot.dep) + " F") + carte("Reste à payer", fmt(tot.reste) + " F")
+    : "";
+  const liste = stats.filter(({ c }) => !q || [c["Établissement"], c["Responsable"], c["Adresse"], c["Note"]].join(" ").toLowerCase().includes(q) ||
+      (qTel.length >= 3 && clientPhoneKey(c["Téléphone"]).includes(qTel)))
+    .sort((a, b) => b.st.reste - a.st.reste || b.st.ca - a.st.ca || String(a.c["Établissement"]).localeCompare(String(b.c["Établissement"]), "fr"));
+  box.innerHTML = liste.length ? liste.map(({ c, st }) => b2bCarteHtml(c, st)).join("")
+    : `<div class="task-empty">${R.length ? "Aucun revendeur trouvé." : "Aucun revendeur : ajoute les personnes qui revendent tes produits sans boutique (Instagram, WhatsApp, bureau, quartier…)."}</div>`;
+}

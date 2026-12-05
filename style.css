@@ -1571,3 +1571,19 @@ nav .nav-badge.live-direct { font-weight: 700; }
 .rh-avances label { display: flex; gap: 6px; align-items: center; font-size: 14px; }
 .rh-total { margin: 10px 0 4px; padding: 10px 12px; background: #fdf2f8; border-radius: 10px; }
 .rh-form { margin-top: 10px; padding: 10px; border: 1px dashed #d1d5db; border-radius: 10px; }
+
+/* ✅ 05/12 : B2B établissements (carte) et revendeurs */
+.b2b-carte-barre { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.b2b-carte-barre button, .b2b-pos-btns button { width: auto !important; margin: 0 !important; }
+.b2b-carte { height: 460px; border-radius: 12px; border: 1px solid #e5e7eb; overflow: hidden; z-index: 0; }
+.b2b-carte-mini { height: 280px; border-radius: 10px; border: 1px solid #e5e7eb; overflow: hidden; margin-top: 8px; z-index: 0; }
+.b2b-legende { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0; font-size: 13px; color: #374151; }
+.b2b-legende i { display: inline-block; width: 12px; height: 12px; border-radius: 999px; margin-right: 5px; vertical-align: -1px; border: 2px solid #fff; box-shadow: 0 0 0 1px #d1d5db; }
+.b2b-pos { margin: 10px 0; padding: 10px 12px; border: 1px dashed #d1d5db; border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
+.b2b-pos-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.b2b-sans-pos-liste { display: flex; flex-direction: column; gap: 6px; }
+.b2b-sans-pos-liste > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.b2b-sans-pos-liste button { width: auto !important; margin: 0 !important; }
+.b2b-popup { font-size: 14px; line-height: 1.45; }
+.b2b-popup-btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+@media (max-width: 600px) { .b2b-carte { height: 380px; } }

@@ -823,6 +823,8 @@
       </div>
       <div class="liv-sub">
         <button class="secondary-btn b2b-sub-btn" data-vue="fiches" onclick="b2bNav('fiches')">🏢 Fiches</button>
+        <button class="secondary-btn b2b-sub-btn" data-vue="etabs" onclick="b2bNav('etabs')">🗺️ Établissements</button>
+        <button class="secondary-btn b2b-sub-btn" data-vue="revendeurs" onclick="b2bNav('revendeurs')">🧑‍💼 Revendeurs</button>
         <button class="secondary-btn b2b-sub-btn" data-vue="depots" onclick="b2bNav('depots')">📦 Dépôts-ventes</button>
         <button class="secondary-btn b2b-sub-btn" data-vue="commandes" onclick="b2bNav('commandes')">🧾 Commandes</button>
         <button class="secondary-btn b2b-sub-btn" data-vue="caisse" onclick="b2bNav('caisse')">💵 Caisse B2B</button>
@@ -831,19 +833,18 @@
         <button class="secondary-btn" onclick="b2bCharger()">↻</button>
         <span id="b2b-etat" class="help-text"></span>
       </div>
-
-      <!-- FICHES -->
-      <div id="b2b-fiches">
-        <div class="liv-filtres" style="grid-template-columns:2fr 1fr;">
-          <input type="text" id="b2b-rech" placeholder="Rechercher établissement, responsable, numéro, quartier…" />
-          <button class="primary-btn" style="margin-top:0" onclick="b2bOuvrirFiche()">+ Nouvelle fiche</button>
-        </div>
-        <form id="b2b-fiche-form" class="payment-section hidden" onsubmit="b2bEnregistrerFiche(event)">
+        <form id="b2b-fiche-form" class="payment-section hidden" style="margin-top:10px;" onsubmit="b2bEnregistrerFiche(event)">
           <h3 id="b2b-fiche-titre">Nouvelle fiche</h3>
           <input type="hidden" id="b2b-f-id" />
           <div class="form-grid">
             <label>Téléphone du responsable<input type="tel" id="b2b-f-tel" inputmode="tel" placeholder="77 123 45 67" autocomplete="off" /></label>
-            <label>Établissement *<input type="text" id="b2b-f-etab" placeholder="Ex : Salon Beauté Divine" /></label>
+            <label>Type
+              <select id="b2b-f-type" onchange="b2bTypeChange()">
+                <option value="Établissement">🏪 Établissement physique (boutique, salon…)</option>
+                <option value="Revendeur">🧑‍💼 Revendeur (sans boutique)</option>
+              </select>
+            </label>
+            <label><span id="b2b-f-etab-lib">Établissement *</span><input type="text" id="b2b-f-etab" placeholder="Ex : Salon Beauté Divine" /></label>
             <label>Nom du responsable<input type="text" id="b2b-f-resp" placeholder="Ex : Mme Ndiaye" /></label>
             <label>Adresse de l'établissement<input type="text" id="b2b-f-adresse" placeholder="Ex : Liberté 6, rond-point" /></label>
             <label>Statut
@@ -853,12 +854,52 @@
             </label>
             <label>Note<input type="text" id="b2b-f-note" placeholder="Ex : rappeler lundi, intéressé par les brumes" /></label>
           </div>
+          <div id="b2b-f-pos-bloc" class="b2b-pos">
+            <div><strong>📍 Position sur la carte</strong> <span id="b2b-f-pos-txt" class="help-text"></span></div>
+            <input type="hidden" id="b2b-f-lat" /><input type="hidden" id="b2b-f-lng" />
+            <div class="b2b-pos-btns">
+              <button type="button" class="secondary-btn small-btn" onclick="b2bPosIci()">📍 Je suis sur place</button>
+              <button type="button" class="secondary-btn small-btn" onclick="b2bPosCarte()">🗺️ Choisir sur la carte</button>
+              <button type="button" class="secondary-btn small-btn" onclick="b2bPosEffacer()">✕ Effacer</button>
+            </div>
+            <input type="text" id="b2b-f-lien" placeholder="…ou colle ici un lien Google Maps / une position WhatsApp" oninput="b2bPosLien(this.value)" />
+            <div id="b2b-f-carte" class="b2b-carte-mini hidden"></div>
+          </div>
           <div id="b2b-f-doublon" class="client-duplicate hidden"></div>
           <button type="submit" class="primary-btn">💾 Enregistrer</button>
           <button type="button" class="secondary-btn" onclick="b2bFermerFiche()">Annuler</button>
         </form>
+
+
+      <!-- FICHES -->
+      <div id="b2b-fiches">
+        <div class="liv-filtres" style="grid-template-columns:2fr 1fr;">
+          <input type="text" id="b2b-rech" placeholder="Rechercher établissement, responsable, numéro, quartier…" />
+          <button class="primary-btn" style="margin-top:0" onclick="b2bOuvrirFiche()">+ Nouvelle fiche</button>
+        </div>
         <div id="b2b-seg-statut" class="dashboard-quick" style="margin:8px 0;"></div>
         <div id="b2b-fiches-liste"></div>
+      </div>
+
+      <!-- ÉTABLISSEMENTS (carte) -->
+      <div id="b2b-etabs" class="hidden">
+        <div class="b2b-carte-barre">
+          <button class="primary-btn" style="margin-top:0" onclick="b2bOuvrirFiche(null, 'Établissement')">+ Nouvel établissement</button>
+          <div id="b2b-carte-seg" class="dashboard-quick"></div>
+        </div>
+        <div id="b2b-carte" class="b2b-carte"></div>
+        <div id="b2b-carte-legende" class="b2b-legende"></div>
+        <div id="b2b-sans-pos"></div>
+      </div>
+
+      <!-- REVENDEURS -->
+      <div id="b2b-revendeurs" class="hidden">
+        <div class="b2b-carte-barre">
+          <button class="primary-btn" style="margin-top:0" onclick="b2bOuvrirFiche(null, 'Revendeur')">+ Nouveau revendeur</button>
+          <input type="text" id="b2b-rev-rech" placeholder="Rechercher un revendeur, un numéro…" oninput="b2bRendreRevendeurs()" style="flex:1;min-width:200px;padding:10px 12px;border-radius:10px;border:1px solid #d1d5db;" />
+        </div>
+        <div id="b2b-rev-resume" class="dashboard-summary" style="margin:10px 0;"></div>
+        <div id="b2b-rev-liste"></div>
       </div>
 
       <!-- DÉPÔTS-VENTES -->
