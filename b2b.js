@@ -1296,6 +1296,25 @@ function b2bDus() {
   return L;
 }
 
+// marchandise laissée en dépôt-vente (pas encore vendue, donc pas encore due)
+function b2bEnDepot() {
+  const par = new Map();
+  b2b.data.B2B_Depots.filter((d) => d["Statut"] !== "Clôturé").forEach((d) => {
+    let qte = 0, val = 0;
+    b2bProduits(d).forEach((l) => { const r = b2bNum(l.qte) - b2bNum(l.vendus) - b2bNum(l.retournes); qte += r; val += r * b2bNum(l.prix); });
+    if (qte <= 0) return;
+    const k = String(d["Client ID"] || d["Établissement"]);
+    if (!par.has(k)) { const c = b2bClient(d["Client ID"]); par.set(k, { id: d["Client ID"], c, nom: c ? c["Établissement"] : d["Établissement"], depots: [], qte: 0, valeur: 0 }); }
+    const x = par.get(k);
+    x.depots.push({ d, qte, val }); x.qte += qte; x.valeur += val;
+  });
+  return [...par.values()].map((x) => {
+    x.depuis = x.depots.map((y) => y.d["Date"]).sort()[0];
+    x.jours = Math.max(0, Math.floor((Date.now() - new Date(x.depuis).getTime()) / 86400000));
+    return x;
+  }).sort((a, b) => b.valeur - a.valeur);
+}
+
 function b2bOuvrirDus() {
   document.getElementById("b2b-dus-modal")?.remove();
   const m = document.createElement("div");
@@ -1313,6 +1332,8 @@ function b2bRendreDus() {
   const L = b2bDus();
   const total = L.reduce((t, x) => t + x.reste, 0);
   const vieux = L.filter((x) => x.jours > 30);
+  const D = b2bEnDepot();
+  const totalDepot = D.reduce((t, x) => t + x.valeur, 0);
   const age = (j) => j === 0 ? "aujourd'hui" : j === 1 ? "depuis hier" : `depuis ${j} jours`;
   m.innerHTML = `<div class="modal-content b2b-dus">
     <div class="b2b-dus-tete">
@@ -1322,6 +1343,7 @@ function b2bRendreDus() {
     <div class="dashboard-summary" style="margin:10px 0;">
       <div class="card"><div class="label">Total à encaisser</div><div class="value text-neg">${fmt(total)} F</div></div>
       <div class="card"><div class="label">Clients qui doivent</div><div class="value">${L.length}</div></div>
+      <div class="card"><div class="label">📦 Encore en dépôt</div><div class="value">${fmt(totalDepot)} F</div><div class="sub">pas encore vendu (${D.reduce((t, x) => t + x.qte, 0)} pièce(s))</div></div>
       <div class="card"><div class="label">Depuis plus de 30 jours</div><div class="value ${vieux.length ? "text-neg" : ""}">${vieux.length}</div><div class="sub">${fmt(vieux.reduce((t, x) => t + x.reste, 0))} F</div></div>
     </div>
     ${L.length ? `<div class="b2b-dus-tri">Trier par :
@@ -1352,8 +1374,24 @@ function b2bRendreDus() {
           ${tel ? `<a class="secondary-btn small-btn" href="tel:${proEscape(clientPhoneKey(tel))}">📞 Appeler</a>` : ""}
         </div>
       </div>`;
-    }).join("") : `<div class="task-empty">✅ Personne ne doit d'argent. Bravo !</div>`}
+    }).join("") : `<div class="task-empty">✅ Aucune facture impayée.</div>`}
     </div>
+    ${D.length ? `<h4 style="margin:16px 0 6px;">📦 Marchandise encore en dépôt-vente</h4>
+      <p class="help-text" style="margin:0 0 8px;">Pas encore due : elle sera facturée au prochain « point » (pièces vendues), le reste revient en stock.</p>
+      <div class="b2b-dus-liste">${D.map((x) => {
+        const wa = b2bWa(x.c ? x.c["Téléphone"] : "");
+        const msg = encodeURIComponent(`Bonjour ${x.nom} 👋\nC'est ${BOUTIQUE.nom}. On peut faire le point sur le dépôt ? Il te reste ${x.qte} pièce(s) chez toi. Dis-moi combien tu en as vendu 🙏`);
+        return `<div class="b2b-dus-client depot">
+          <div class="b2b-dus-ligne">
+            <div><strong>${x.c && b2bType(x.c) === "Revendeur" ? "🧑‍💼" : "🏪"} ${proEscape(x.nom)}</strong>
+              <div class="help-text" style="margin:0;">${x.qte} pièce(s) en dépôt • depuis le ${proEscape(new Date(x.depuis).toLocaleDateString("fr-FR"))} (${x.jours} j)</div></div>
+            <div class="b2b-dus-montant" style="color:#92400e;">${fmt(x.valeur)} F</div>
+          </div>
+          <div class="b2b-dus-detail">${x.depots.map((y) => `<div class="b2b-dus-fact"><span>${b2bProduits(y.d).filter((l) => b2bNum(l.qte) - b2bNum(l.vendus) - b2bNum(l.retournes) > 0).map((l) => `${b2bNum(l.qte) - b2bNum(l.vendus) - b2bNum(l.retournes)} × ${proEscape(l.nom)}`).join(", ")}</span>
+            <span><button type="button" class="secondary-btn small-btn" onclick="b2bFermerDus();b2bNav('depots');b2bOuvrirPoint(${b2bJs(y.d.ID)})">📋 Faire le point</button></span></div>`).join("")}</div>
+          <div class="b2b-dus-btns">${wa ? `<a class="secondary-btn small-btn" href="https://wa.me/${wa}?text=${msg}" target="_blank" rel="noopener">💬 Demander le point sur WhatsApp</a>` : ""}</div>
+        </div>`;
+      }).join("")}</div>` : ""}
   </div>`;
 }
 

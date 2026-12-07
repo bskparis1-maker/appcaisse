@@ -1608,3 +1608,4 @@ nav .nav-badge.live-direct { font-weight: 700; }
 .b2b-dus-detail { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .b2b-dus-fact { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid #f3f4f6; }
 .b2b-dus-fact button { width: auto !important; margin: 0 0 0 4px !important; padding: 4px 8px; }
+.b2b-dus-client.depot { border-color: #fde68a; background: #fffbeb; }
