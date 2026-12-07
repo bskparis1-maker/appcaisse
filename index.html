@@ -957,9 +957,13 @@
           <div class="cash-box-value"><span id="b2b-caisse-solde">0</span> FCFA</div>
           <div class="cash-box-sub">Encaissements B2B en espèces, moins les dépôts de la caisse B2B dans le coffre. Séparée de la caisse boutique.</div>
         </div>
+        <div class="cash-box b2b-du-box">
+          <div class="cash-box-label">📦 Montant dû (produits en dépôt-vente)</div>
+          <div class="cash-box-value"><span id="b2b-du-total">0</span> FCFA</div>
+          <div class="cash-box-sub" id="b2b-du-detail"></div>
+        </div>
         <div class="cash-actions">
           <button class="primary-btn" onclick="b2bDeposerCoffre()">🔐 Déposer dans le coffre</button>
-          <button class="secondary-btn" onclick="b2bOuvrirDus()">💳 Montants dus</button>
         </div>
         <div class="dashboard-summary" id="b2b-caisse-kpis"></div>
         <h3>Ventes B2B du jour</h3>
