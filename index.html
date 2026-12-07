@@ -842,8 +842,14 @@
               </select>
             </label>
             <label><span id="b2b-f-etab-lib">Établissement *</span><input type="text" id="b2b-f-etab" placeholder="Ex : Salon Beauté Divine" /></label>
+            <label><span id="b2b-f-cat-lib">Catégorie</span>
+              <select id="b2b-f-cat"></select>
+            </label>
             <label>Nom du responsable<input type="text" id="b2b-f-resp" placeholder="Ex : Mme Ndiaye" /></label>
-            <label>Adresse de l'établissement<input type="text" id="b2b-f-adresse" placeholder="Ex : Liberté 6, rond-point" /></label>
+            <label>Quartier<input type="text" id="b2b-f-quartier" list="b2b-quartiers" placeholder="Ex : Liberté 6" autocomplete="off" /></label>
+            <label><span id="b2b-f-adresse-lib">Adresse précise / repère</span><input type="text" id="b2b-f-adresse" placeholder="Ex : rond-point, à côté de la pharmacie" /></label>
+            <label><span id="b2b-f-res-lib">Instagram / TikTok / page</span><input type="text" id="b2b-f-reseaux" placeholder="Ex : @salon_divine" /></label>
+            <label>📅 Prochaine relance<input type="date" id="b2b-f-relance" /></label>
             <label>Statut
               <select id="b2b-f-statut">
                 <option>À contacter</option><option>Contacté</option><option>Intéressé</option><option>Client</option><option>Pas intéressé</option>
@@ -862,6 +868,7 @@
             <input type="text" id="b2b-f-lien" placeholder="…ou colle ici un lien Google Maps / une position WhatsApp" oninput="b2bPosLien(this.value)" />
             <div id="b2b-f-carte" class="b2b-carte-mini hidden"></div>
           </div>
+          <datalist id="b2b-quartiers"></datalist>
           <div id="b2b-f-doublon" class="client-duplicate hidden"></div>
           <button type="submit" class="primary-btn">💾 Enregistrer</button>
           <button type="button" class="secondary-btn" onclick="b2bFermerFiche()">Annuler</button>

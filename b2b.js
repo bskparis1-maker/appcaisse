@@ -214,6 +214,7 @@ function b2bOuvrirFiche(id, typeNouveau) {
   $("b2b-f-lng").value = c ? c["Longitude"] || "" : "";
   $("b2b-f-lien").value = "";
   $("b2b-f-carte").classList.add("hidden");
+  b2b.catAOuvrir = c ? c["Catégorie"] || "" : "";
   b2bTypeChange();
   b2bPosAfficher();
   setTimeout(() => $("b2b-fiche-form").scrollIntoView({ behavior: "smooth", block: "start" }), 30);
@@ -223,6 +224,9 @@ function b2bOuvrirFiche(id, typeNouveau) {
   $("b2b-f-etab").value = c ? c["Établissement"] : "";
   $("b2b-f-resp").value = c ? c["Responsable"] : "";
   $("b2b-f-adresse").value = c ? c["Adresse"] : "";
+  $("b2b-f-quartier").value = c ? c["Quartier"] || "" : "";
+  $("b2b-f-reseaux").value = c ? c["Réseaux"] || "" : "";
+  $("b2b-f-relance").value = c ? String(c["Relance"] || "").slice(0, 10) : "";
   $("b2b-f-statut").value = c ? c["Statut"] : "À contacter";
   $("b2b-f-note").value = c ? c["Note"] : "";
   $("b2b-f-doublon").classList.add("hidden");
@@ -256,6 +260,10 @@ async function b2bEnregistrerFiche(e) {
     "Responsable": $("b2b-f-resp").value.trim(),
     "Téléphone": tel ? formatClientPhone(tel) : "",
     "Adresse": $("b2b-f-adresse").value.trim(),
+    "Catégorie": $("b2b-f-cat").value,
+    "Quartier": $("b2b-f-quartier").value.trim(),
+    "Réseaux": $("b2b-f-reseaux").value.trim(),
+    "Relance": $("b2b-f-relance").value,
     "Statut": $("b2b-f-statut").value,
     "Note": $("b2b-f-note").value.trim(),
     "Type": $("b2b-f-type").value,
@@ -303,47 +311,61 @@ function b2bRendreFiches() {
   const q = (document.getElementById("b2b-rech").value || "").trim().toLowerCase();
   const qTel = clientPhoneKey(q);
   const liste = L.filter((c) => (!b2b.filtreStatut || c["Statut"] === b2b.filtreStatut) &&
-    (!q || [c["Établissement"], c["Responsable"], c["Adresse"]].join(" ").toLowerCase().includes(q) ||
+    (!q || [c["Établissement"], c["Responsable"], c["Adresse"], c["Quartier"], c["Catégorie"], c["Réseaux"], c["Note"]].join(" ").toLowerCase().includes(q) ||
       (qTel.length >= 3 && clientPhoneKey(c["Téléphone"]).includes(qTel))))
     .map((c) => ({ c, st: b2bStatsClient(c.ID) }))
     .sort((a, b) => b.st.reste - a.st.reste || b.st.ca - a.st.ca || String(a.c["Établissement"]).localeCompare(String(b.c["Établissement"]), "fr"));
 
-  if (!liste.length) { box.innerHTML = `<div class="task-empty">Aucune fiche. Ajoute ton premier prospect avec « + Nouvelle fiche ».</div>`; return; }
-  box.innerHTML = liste.map(({ c, st }) => b2bCarteHtml(c, st)).join("");
+  if (!liste.length) { box.innerHTML = b2bRelancesHtml() + `<div class="task-empty">Aucune fiche trouvée.</div>`; return; }
+  box.innerHTML = b2bRelancesHtml() + liste.map(({ c, st }) => b2bCarteHtml(c, st)).join("");
 }
 
 // carte d'une fiche (Fiches, Revendeurs)
 function b2bCarteHtml(c, st) {
-    const k = B2B_STATUT_CLS[c["Statut"]] || "attente";
-    const id = b2bJs(c.ID);
-    const wa = b2bWa(c["Téléphone"]);
-    const opts = B2B_STATUTS.map((s) => `<option ${s === c["Statut"] ? "selected" : ""}>${s}</option>`).join("");
-    return `<div class="liv-card liv-b-${k}">
-      <div class="liv-top">
-        <div>
-          <div class="liv-nom">${b2bType(c) === "Revendeur" ? "🧑‍💼" : "🏪"} ${proEscape(c["Établissement"])}</div>
-          <div class="liv-mut">👤 ${proEscape(c["Responsable"] || "—")} • 📞 ${proEscape(c["Téléphone"] || "—")}</div>
-          <div class="liv-mut">📍 ${proEscape(c["Adresse"] || "—")}${b2bType(c) !== "Revendeur" && b2bPos(c) ? ` • <a href="#" onclick="b2bVoirSurCarte(${b2bJs(c.ID)});return false;">voir sur la carte</a>` : ""}</div>
-          ${c["Note"] ? `<div class="liv-mut">📝 ${proEscape(c["Note"])}</div>` : ""}
+  const k = B2B_STATUT_CLS[c["Statut"]] || "attente";
+  const id = b2bJs(c.ID);
+  const wa = b2bWa(c["Téléphone"]);
+  const rev = b2bType(c) === "Revendeur";
+  const opts = B2B_STATUTS.map((s) => `<option ${s === c["Statut"] ? "selected" : ""}>${s}</option>`).join("");
+  const rel = b2bRelance(c);
+  const lieu = [c["Quartier"], c["Adresse"]].filter(Boolean).join(" – ");
+  const dernier = st.dernier ? Math.floor((Date.now() - new Date(st.dernier).getTime()) / 86400000) : null;
+  return `<div class="liv-card liv-b-${k}">
+    <div class="liv-top">
+      <div>
+        <div class="liv-nom"><a href="#" class="b2b-nom-lien" onclick="b2bVoirFiche(${id});return false;">${rev ? "🧑‍💼" : "🏪"} ${proEscape(c["Établissement"])}</a></div>
+        <div class="b2b-chips">
+          <span class="b2b-chip">${rev ? "Revendeur" : "Établissement"}</span>
+          ${c["Catégorie"] ? `<span class="b2b-chip">${proEscape(c["Catégorie"])}</span>` : ""}
+          ${rel ? `<span class="b2b-chip ${rel.cls}">📅 ${rel.txt}</span>` : ""}
+          ${st.depotsOuverts ? `<span class="b2b-chip depot">📦 dépôt en cours</span>` : ""}
         </div>
-        <div class="liv-prix">
-          <span class="badge liv-st-${k}">${proEscape(c["Statut"])}</span>
-          ${st.ca ? `<div class="liv-mut">Acheté : ${fmt(st.ca)} FCFA (${st.nbVentes})</div>` : ""}
-          ${st.enDepotQte ? `<div class="liv-mut">📦 En dépôt : ${st.enDepotQte} pièce(s) • ${fmt(st.enDepotValeur)} F</div>` : ""}
-          ${st.reste ? `<div class="text-neg">Doit : ${fmt(st.reste)} FCFA</div>` : ""}
-        </div>
+        ${[c["Responsable"] ? "👤 " + proEscape(c["Responsable"]) : "", c["Téléphone"] ? "📞 " + proEscape(c["Téléphone"]) : "", c["Réseaux"] ? "📱 " + proEscape(c["Réseaux"]) : ""].filter(Boolean).length
+          ? `<div class="liv-mut">${[c["Responsable"] ? "👤 " + proEscape(c["Responsable"]) : "", c["Téléphone"] ? "📞 " + proEscape(c["Téléphone"]) : "", c["Réseaux"] ? "📱 " + proEscape(c["Réseaux"]) : ""].filter(Boolean).join(" • ")}</div>`
+          : `<div class="liv-mut">📞 pas de numéro</div>`}
+        <div class="liv-mut">📍 ${proEscape(lieu || "—")}${!rev && b2bPos(c) ? ` • <a href="#" onclick="b2bVoirSurCarte(${id});return false;">voir sur la carte</a>` : ""}</div>
+        ${c["Note"] ? `<div class="liv-mut">📝 ${proEscape(c["Note"])}</div>` : ""}
       </div>
-      <div class="liv-actions">
-        <select onchange="b2bChangerStatut(${id}, this.value)">${opts}</select>
-        <button class="secondary-btn small-btn" onclick="b2bNouveauDepot(${id})">📦 Dépôt</button>
-        <button class="secondary-btn small-btn" onclick="b2bNouvelleCommande(${id})">🧾 Commande</button>
-        ${st.reste ? `<button class="primary-btn small-btn" onclick="b2bOuvrirPaiement({clientId:${id}})">💵 Encaisser</button>` : ""}
-        ${wa ? `<button class="secondary-btn small-btn" onclick="window.open('https://wa.me/${wa}','_blank')">💬</button>` : ""}
-        ${c["Téléphone"] ? `<a class="secondary-btn small-btn" href="tel:${proEscape(clientPhoneKey(c["Téléphone"]))}">📞</a>` : ""}
-        <button class="secondary-btn small-btn" onclick="b2bOuvrirFiche(${id})">✏️</button>
-        <button class="small-btn del-row" onclick="b2bSupprimerFiche(${id})">🗑️</button>
+      <div class="liv-prix">
+        <span class="badge liv-st-${k}">${proEscape(c["Statut"])}</span>
+        ${st.ca ? `<div class="liv-mut">Acheté : ${fmt(st.ca)} F (${st.nbVentes})</div>` : ""}
+        ${dernier !== null ? `<div class="liv-mut">Dernier achat : ${dernier === 0 ? "aujourd'hui" : dernier === 1 ? "hier" : `il y a ${dernier} j`}</div>` : ""}
+        ${st.enDepotQte ? `<div class="liv-mut">📦 En dépôt : ${st.enDepotQte} pièce(s) • ${fmt(st.enDepotValeur)} F</div>` : ""}
+        ${st.reste ? `<div class="text-neg">Doit : ${fmt(st.reste)} F</div>` : ""}
       </div>
-    </div>`;
+    </div>
+    <div class="liv-actions">
+      <select onchange="b2bChangerStatut(${id}, this.value)">${opts}</select>
+      <button class="primary-btn small-btn" onclick="b2bVoirFiche(${id})">📋 Fiche</button>
+      <button class="secondary-btn small-btn" onclick="b2bNouveauDepot(${id})">📦 Dépôt</button>
+      <button class="secondary-btn small-btn" onclick="b2bNouvelleCommande(${id})">🧾 Commande</button>
+      ${st.reste ? `<button class="primary-btn small-btn" onclick="b2bOuvrirPaiement({clientId:${id}})">💵 Encaisser</button>` : ""}
+      ${wa ? `<button class="secondary-btn small-btn" onclick="window.open('https://wa.me/${wa}','_blank')" aria-label="WhatsApp">💬</button>` : ""}
+      ${c["Téléphone"] ? `<a class="secondary-btn small-btn" href="tel:${proEscape(clientPhoneKey(c["Téléphone"]))}" aria-label="Appeler">📞</a>` : ""}
+      <button class="secondary-btn small-btn" onclick="b2bOuvrirFiche(${id})" aria-label="Modifier">✏️</button>
+      <button class="small-btn del-row" onclick="b2bSupprimerFiche(${id})" aria-label="Supprimer">🗑️</button>
+    </div>
+  </div>`;
 }
 
 // =====================================================================
@@ -1181,7 +1203,7 @@ async function b2bRendreCarte() {
         <div class="b2b-popup-btns">
           <a href="https://www.google.com/maps/dir/?api=1&destination=${pos[0]},${pos[1]}" target="_blank" rel="noopener">🧭 Itinéraire</a>
           ${b2bWa(c["Téléphone"]) ? `<a href="https://wa.me/${b2bWa(c["Téléphone"])}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}
-          <a href="#" onclick="b2bOuvrirFiche(${proEscape(b2bJs(c.ID))});return false;">✏️ Fiche</a>
+          <a href="#" onclick="b2bVoirFiche(${proEscape(b2bJs(c.ID))});return false;">📋 Fiche</a>
         </div></div>`);
     m.addTo(b2bCarteEtat.couche);
     b2bCarteEtat.marqueurs[c.ID] = m;
@@ -1202,6 +1224,17 @@ function b2bVoirSurCarte(id) {
 // ---------- position dans le formulaire ----------
 function b2bTypeChange() {
   const rev = document.getElementById("b2b-f-type").value === "Revendeur";
+  // catégorie : type d'établissement, ou façon de vendre pour un revendeur
+  const sel = document.getElementById("b2b-f-cat");
+  const garde = b2b.catAOuvrir !== undefined ? b2b.catAOuvrir : sel.value;
+  b2b.catAOuvrir = undefined;
+  const L = rev ? B2B_CANAUX : B2B_CATEGORIES;
+  sel.innerHTML = `<option value="">—</option>` + L.map((x) => `<option ${x === garde ? "selected" : ""}>${proEscape(x)}</option>`).join("") +
+    (garde && !L.includes(garde) ? `<option selected>${proEscape(garde)}</option>` : "");
+  document.getElementById("b2b-f-cat-lib").textContent = rev ? "Où vend-il / elle ?" : "Type d'établissement";
+  document.getElementById("b2b-f-adresse-lib").textContent = rev ? "Zone / lieu de vente" : "Adresse précise / repère";
+  document.getElementById("b2b-f-res-lib").textContent = rev ? "Compte Instagram / TikTok / Snap" : "Instagram / TikTok / page";
+  document.getElementById("b2b-quartiers").innerHTML = [...new Set(b2b.data.B2B_Clients.map((c) => c["Quartier"]).filter(Boolean))].sort().map((q) => `<option value="${proEscape(q)}">`).join("");
   document.getElementById("b2b-f-etab-lib").textContent = rev ? "Nom du revendeur *" : "Établissement *";
   document.getElementById("b2b-f-etab").placeholder = rev ? "Ex : Awa Diop (revend sur Instagram)" : "Ex : Salon Beauté Divine";
   document.getElementById("b2b-f-pos-bloc").classList.toggle("hidden", rev);
@@ -1282,7 +1315,7 @@ function b2bRendreRevendeurs() {
     ? carte("Revendeurs", R.length, `${R.filter((c) => c["Statut"] === "Client").length} client(s) actif(s)`) + carte("Ont acheté", fmt(tot.ca) + " F") +
       carte("En dépôt chez eux", fmt(tot.dep) + " F") + carte("Reste à payer", fmt(tot.reste) + " F")
     : "";
-  const liste = stats.filter(({ c }) => !q || [c["Établissement"], c["Responsable"], c["Adresse"], c["Note"]].join(" ").toLowerCase().includes(q) ||
+  const liste = stats.filter(({ c }) => !q || [c["Établissement"], c["Responsable"], c["Adresse"], c["Quartier"], c["Catégorie"], c["Réseaux"], c["Note"]].join(" ").toLowerCase().includes(q) ||
       (qTel.length >= 3 && clientPhoneKey(c["Téléphone"]).includes(qTel)))
     .sort((a, b) => b.st.reste - a.st.reste || b.st.ca - a.st.ca || String(a.c["Établissement"]).localeCompare(String(b.c["Établissement"]), "fr"));
   box.innerHTML = liste.length ? liste.map(({ c, st }) => b2bCarteHtml(c, st)).join("")
@@ -1303,4 +1336,140 @@ function b2bEnDepot() {
     const x = par.get(k); x.qte += qte; x.valeur += val;
   });
   return [...par.values()].sort((a, b) => b.valeur - a.valeur);
+}
+
+
+// =====================================================================
+// ✅ 07/12 : fiches enrichies (catégorie, quartier, réseaux, relance) + fiche complète
+// =====================================================================
+const B2B_CATEGORIES = ["Salon de coiffure", "Institut de beauté", "Boutique de cosmétiques", "Boutique de vêtements", "Pharmacie", "Supermarché / alimentation", "Hôtel / restaurant", "Bureau / entreprise", "Autre"];
+const B2B_CANAUX = ["Instagram", "TikTok", "WhatsApp (statuts)", "Snapchat", "Bureau / collègues", "Quartier / porte-à-porte", "Marché", "Université / école", "Autre"];
+
+// relance prévue : en retard, aujourd'hui, bientôt
+function b2bRelance(c) {
+  const j = String(c["Relance"] || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(j)) return null;
+  const auj = todayLocalStr();
+  const diff = Math.round((new Date(j + "T12:00:00") - new Date(auj + "T12:00:00")) / 86400000);
+  if (diff < 0) return { cls: "retard", txt: `relance en retard (${fmtDateFr(j)})`, diff };
+  if (diff === 0) return { cls: "auj", txt: "à relancer aujourd'hui", diff };
+  return { cls: "", txt: `relance le ${fmtDateFr(j)}`, diff };
+}
+
+// fiche complète d'un établissement / revendeur
+function b2bVoirFiche(id) {
+  const c = b2bClient(id);
+  if (!c) return;
+  const esc = proEscape;
+  const st = b2bStatsClient(id);
+  const rev = b2bType(c) === "Revendeur";
+  const ventes = b2b.data.B2B_Ventes.filter((v) => String(v["Client ID"]) === String(id));
+  const depots = b2b.data.B2B_Depots.filter((d) => String(d["Client ID"]) === String(id));
+  const pays = b2b.data.B2B_Paiements.filter((p) => String(p["Client ID"]) === String(id));
+  const paye = pays.reduce((t, p) => t + b2bNum(p["Montant"]), 0);
+  // produits préférés (ventes)
+  const prod = new Map();
+  ventes.forEach((v) => b2bProduits(v).forEach((l) => { const k = proKey(l.nom); const x = prod.get(k) || { nom: l.nom, qte: 0 }; x.qte += b2bNum(l.qte); prod.set(k, x); }));
+  const top = [...prod.values()].sort((a, b) => b.qte - a.qte).slice(0, 5);
+  // historique
+  const evts = [
+    ...ventes.map((v) => ({ d: v["Date"], ico: v["Type"] === "Dépôt-vente" ? "🧮" : "🧾", txt: `${v["Type"] === "Dépôt-vente" ? "Point de dépôt facturé" : "Commande"} : ${fmt(v["Total"])} F${b2bNum(v["Reste"]) > 0 ? ` <span class="text-neg">(reste ${fmt(v["Reste"])} F)</span>` : " ✅"}`, det: b2bProduits(v).map((l) => `${l.qte} × ${esc(l.nom)}`).join(", "), btn: `<button class="secondary-btn small-btn" onclick="b2bTicketVente(${b2bJs(v.ID)})">🧾</button>` })),
+    ...depots.map((d) => {
+      const tot = b2bProduits(d).reduce((t, l) => t + b2bNum(l.qte), 0);
+      const reste = b2bProduits(d).reduce((t, l) => t + b2bNum(l.qte) - b2bNum(l.vendus) - b2bNum(l.retournes), 0);
+      return { d: d["Date"], ico: "📦", txt: `Dépôt de ${tot} pièce(s)${d["Statut"] === "Clôturé" ? " (clôturé)" : reste > 0 ? ` – encore ${reste} chez ${rev ? "lui/elle" : "eux"}` : ""}`, det: b2bProduits(d).map((l) => `${l.qte} × ${esc(l.nom)}`).join(", "), btn: `<button class="secondary-btn small-btn" onclick="b2bTicketDepot(${b2bJs(d.ID)})">🧾</button>` };
+    }),
+    ...pays.map((p) => ({ d: p["Date"], ico: "💵", txt: `Paiement de ${fmt(p["Montant"])} F (${esc(b2bModeLabel(p["Mode"]))})`, det: esc(p["Note"] || ""), btn: "" }))
+  ].sort((a, b) => String(b.d).localeCompare(String(a.d)));
+  const rel = b2bRelance(c);
+  const lieu = [c["Quartier"], c["Adresse"]].filter(Boolean).join(" – ");
+  const pos = !rev && b2bPos(c);
+  const wa = b2bWa(c["Téléphone"]);
+  const carte = (l, v, s = "", cls = "") => `<div class="card"><div class="label">${l}</div><div class="value ${cls}" style="font-size:19px;">${v}</div>${s ? `<div class="sub">${s}</div>` : ""}</div>`;
+  const ident = b2bJs(id);
+
+  document.getElementById("b2b-fiche-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "b2b-fiche-modal";
+  m.className = "modal";
+  m.onclick = (e) => { if (e.target === m) m.remove(); };
+  m.innerHTML = `<div class="modal-content b2b-fiche-complete">
+    <div class="b2b-fc-tete">
+      <div>
+        <h3 style="margin:0;">${rev ? "🧑‍💼" : "🏪"} ${esc(c["Établissement"])}</h3>
+        <div class="b2b-chips" style="margin-top:6px;">
+          <span class="badge liv-st-${B2B_STATUT_CLS[c["Statut"]] || "attente"}">${esc(c["Statut"])}</span>
+          <span class="b2b-chip">${rev ? "Revendeur" : "Établissement"}</span>
+          ${c["Catégorie"] ? `<span class="b2b-chip">${esc(c["Catégorie"])}</span>` : ""}
+          ${rel ? `<span class="b2b-chip ${rel.cls}">📅 ${rel.txt}</span>` : ""}
+        </div>
+      </div>
+      <button type="button" class="secondary-btn small-btn" onclick="document.getElementById('b2b-fiche-modal').remove()" aria-label="Fermer">✕</button>
+    </div>
+    <div class="b2b-fc-contact">
+      ${c["Responsable"] ? `<div>👤 ${esc(c["Responsable"])}</div>` : ""}
+      ${c["Téléphone"] ? `<div>📞 ${esc(c["Téléphone"])}</div>` : ""}
+      ${c["Réseaux"] ? `<div>📱 ${esc(c["Réseaux"])}</div>` : ""}
+      ${lieu ? `<div>📍 ${esc(lieu)}</div>` : ""}
+      <div class="help-text" style="margin:0;">Fiche créée le ${esc(c["Créé le"] ? new Date(c["Créé le"]).toLocaleDateString("fr-FR") : "—")}</div>
+      ${c["Note"] ? `<div class="b2b-fc-note">📝 ${esc(c["Note"])}</div>` : ""}
+    </div>
+    <div class="b2b-fc-btns">
+      ${c["Téléphone"] ? `<a class="secondary-btn small-btn" href="tel:${esc(clientPhoneKey(c["Téléphone"]))}">📞 Appeler</a>` : ""}
+      ${wa ? `<a class="secondary-btn small-btn" href="https://wa.me/${wa}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}
+      ${pos ? `<a class="secondary-btn small-btn" href="https://www.google.com/maps/dir/?api=1&destination=${pos[0]},${pos[1]}" target="_blank" rel="noopener">🧭 Itinéraire</a>
+        <button class="secondary-btn small-btn" onclick="document.getElementById('b2b-fiche-modal').remove();b2bVoirSurCarte(${ident})">🗺️ Sur la carte</button>` : ""}
+      <button class="secondary-btn small-btn" onclick="document.getElementById('b2b-fiche-modal').remove();b2bOuvrirFiche(${ident})">✏️ Modifier</button>
+    </div>
+    <div class="dashboard-summary" style="margin:12px 0;">
+      ${carte("Acheté au total", fmt(st.ca) + " F", `${st.nbVentes} facture(s)${st.nbVentes ? " • panier moyen " + fmt(Math.round(st.ca / st.nbVentes)) + " F" : ""}`)}
+      ${carte("Déjà payé", fmt(paye) + " F", pays.length ? `${pays.length} paiement(s)` : "")}
+      ${carte("Reste à payer", fmt(st.reste) + " F", "", st.reste ? "text-neg" : "")}
+      ${carte("En dépôt chez " + (rev ? "lui / elle" : "eux"), st.enDepotQte + " pièce(s)", fmt(st.enDepotValeur) + " F")}
+    </div>
+    <div class="b2b-fc-btns">
+      <button class="primary-btn small-btn" onclick="document.getElementById('b2b-fiche-modal').remove();b2bNouveauDepot(${ident})">📦 Nouveau dépôt</button>
+      <button class="primary-btn small-btn" onclick="document.getElementById('b2b-fiche-modal').remove();b2bNouvelleCommande(${ident})">🧾 Nouvelle commande</button>
+      ${st.reste ? `<button class="primary-btn small-btn" onclick="document.getElementById('b2b-fiche-modal').remove();b2bOuvrirPaiement({clientId:${ident}})">💵 Encaisser</button>` : ""}
+      ${st.depotsOuverts ? depots.filter((d) => d["Statut"] !== "Clôturé").map((d) => `<button class="secondary-btn small-btn" onclick="document.getElementById('b2b-fiche-modal').remove();b2bNav('depots');b2bOuvrirPoint(${b2bJs(d.ID)})">📋 Faire le point (${esc(new Date(d["Date"]).toLocaleDateString("fr-FR"))})</button>`).join("") : ""}
+    </div>
+    <div class="b2b-fc-relance">
+      <label>📅 Prochaine relance <input type="date" id="b2b-fc-relance" value="${esc(String(c["Relance"] || "").slice(0, 10))}"></label>
+      <input type="text" id="b2b-fc-note" placeholder="Ajouter une note (ex : veut des brumes, rappeler après Tabaski)">
+      <button class="secondary-btn small-btn" onclick="b2bFicheNoteRelance(${ident})">💾 Enregistrer</button>
+    </div>
+    ${top.length ? `<p style="margin:10px 0 4px;"><strong>❤️ Ses produits préférés :</strong> ${top.map((p) => `${esc(p.nom)} (${p.qte})`).join(", ")}</p>` : ""}
+    <h4 style="margin:14px 0 6px;">🕘 Historique</h4>
+    ${evts.length ? `<div class="b2b-fc-histo">${evts.map((e) => `<div class="b2b-fc-evt">
+        <span class="b2b-fc-ico">${e.ico}</span>
+        <div style="flex:1;min-width:0;"><div><strong>${esc(new Date(e.d).toLocaleDateString("fr-FR"))}</strong> – ${e.txt}</div>${e.det ? `<div class="help-text" style="margin:0;">${e.det}</div>` : ""}</div>
+        ${e.btn}
+      </div>`).join("")}</div>` : `<div class="task-empty">Pas encore d'achat ni de dépôt.</div>`}
+  </div>`;
+  document.body.appendChild(m);
+}
+
+// note + date de relance depuis la fiche complète
+async function b2bFicheNoteRelance(id) {
+  const c = b2bClient(id);
+  if (!c) return;
+  const note = document.getElementById("b2b-fc-note").value.trim();
+  const relance = document.getElementById("b2b-fc-relance").value;
+  const jour = new Date().toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
+  const obj = { ...c, "Relance": relance, "Mis à jour": b2bNow() };
+  if (note) obj["Note"] = `${jour} : ${note}` + (c["Note"] ? " | " + c["Note"] : "");
+  try {
+    await b2bSave([{ feuille: "B2B_Clients", obj }]);
+    b2bRendre();
+    b2bVoirFiche(id);
+  } catch (e) { alert("⚠️ " + e.message); }
+}
+
+// relances du jour / en retard (bandeau en haut des fiches)
+function b2bRelancesHtml() {
+  const L = b2b.data.B2B_Clients.map((c) => ({ c, r: b2bRelance(c) })).filter((x) => x.r && x.r.diff <= 0)
+    .sort((a, b) => a.r.diff - b.r.diff);
+  if (!L.length) return "";
+  return `<div class="b2b-relances">📅 <strong>${L.length} relance(s) à faire</strong> :
+    ${L.map(({ c, r }) => `<button type="button" class="b2b-chip ${r.cls}" onclick="b2bVoirFiche(${b2bJs(c.ID)})">${b2bType(c) === "Revendeur" ? "🧑‍💼" : "🏪"} ${proEscape(c["Établissement"])}${r.diff < 0 ? " (" + -r.diff + " j de retard)" : ""}</button>`).join(" ")}</div>`;
 }
