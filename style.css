@@ -1587,3 +1587,24 @@ nav .nav-badge.live-direct { font-weight: 700; }
 .b2b-popup { font-size: 14px; line-height: 1.45; }
 .b2b-popup-btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
 @media (max-width: 600px) { .b2b-carte { height: 380px; } }
+
+/* ✅ 07/12 : montants dus B2B */
+.b2b-card-dus { text-align: left; cursor: pointer; font: inherit; border: inherit; }
+.b2b-card-dus:hover { box-shadow: 0 0 0 2px #fecaca; }
+.b2b-dus { max-width: 680px; width: 94vw; max-height: 88vh; overflow: auto; }
+.b2b-dus-tete { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.b2b-dus-tete button, .b2b-dus-tri button, .b2b-dus-btns > * { width: auto !important; margin: 0 !important; }
+.b2b-dus-tri { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; font-size: 14px; }
+.b2b-dus-liste { display: flex; flex-direction: column; gap: 10px; }
+.b2b-dus-client { border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px 12px; background: #fff; }
+.b2b-dus-client.vieux { border-color: #fca5a5; background: #fef2f2; }
+.b2b-dus-ligne { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.b2b-dus-montant { font-size: 20px; font-weight: 800; color: #b91c1c; white-space: nowrap; }
+.b2b-dus-detail { width: 100%; font-size: 13px; margin: 6px 0; border-collapse: collapse; }
+.b2b-dus-detail td { padding: 4px 6px; border-bottom: 1px solid #f3f4f6; }
+.b2b-dus-detail td.n { text-align: right; white-space: nowrap; }
+.b2b-dus-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.b2b-dus-btns a { text-decoration: none; display: inline-flex; align-items: center; }
+.b2b-dus-detail { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.b2b-dus-fact { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; padding: 4px 0; border-bottom: 1px solid #f3f4f6; }
+.b2b-dus-fact button { width: auto !important; margin: 0 0 0 4px !important; padding: 4px 8px; }
