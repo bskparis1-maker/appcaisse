@@ -14,7 +14,7 @@ const B2B_CACHE_KEY = "bsk_b2b_cache";
 
 const b2b = {
   data: { B2B_Clients: [], B2B_Depots: [], B2B_Ventes: [], B2B_Paiements: [], B2B_Tarifs: [] },
-  vue: "fiches",          // fiches | depots | commandes | caisse | bord | tarifs
+  vue: "caisse",          // ✅ 07/12 : B2B s'ouvre sur « Caisse & tableau de bord » (fiches | etabs | revendeurs | depots | commandes | caisse | tarifs)
   filtreStatut: "",
   periode: "month",
   chargement: false,
@@ -169,6 +169,7 @@ function b2bBougerStock(lignes, sens, motif) {
 
 // ---------- Navigation ----------
 function renderB2BView() {
+  b2b.vue = "caisse"; // ✅ 07/12 : à chaque ouverture de B2B, on arrive sur « Caisse & tableau de bord »
   b2bRendre();
   b2bCharger(true);
 }
@@ -181,16 +182,23 @@ function b2bNav(vue) {
 function b2bRendre() {
   b2bEtat();
   if (!document.getElementById("view-b2b")) return;
-  document.querySelectorAll(".b2b-sub-btn").forEach((b) => b.classList.toggle("active", b.dataset.vue === b2b.vue));
+  // ✅ 07/12 : onglets regroupés — « Fiches & carte » (fiches, établissements, revendeurs) et « Caisse & tableau de bord »
+  if (b2b.vue === "bord") b2b.vue = "caisse";
+  const groupeFiches = ["fiches", "etabs", "revendeurs"].includes(b2b.vue);
+  if (groupeFiches) b2b.dernierFiches = b2b.vue;
+  const onglet = groupeFiches ? "fiches" : b2b.vue;
+  document.querySelectorAll(".b2b-sub-btn").forEach((b) => b.classList.toggle("active", b.dataset.vue === onglet));
+  document.getElementById("b2b-seg-fiches")?.classList.toggle("hidden", !groupeFiches);
+  document.querySelectorAll(".b2b-seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.sous === b2b.vue));
+  const visibles = b2b.vue === "caisse" ? ["caisse", "bord"] : [b2b.vue];
   ["fiches", "etabs", "revendeurs", "depots", "commandes", "caisse", "bord", "tarifs"].forEach((v) =>
-    document.getElementById("b2b-" + v)?.classList.toggle("hidden", b2b.vue !== v));
+    document.getElementById("b2b-" + v)?.classList.toggle("hidden", !visibles.includes(v)));
   if (b2b.vue === "fiches") b2bRendreFiches();
   if (b2b.vue === "etabs") b2bRendreCarte();
   if (b2b.vue === "revendeurs") b2bRendreRevendeurs();
   if (b2b.vue === "depots") b2bRendreDepots();
   if (b2b.vue === "commandes") b2bRendreCommandes();
-  if (b2b.vue === "caisse") b2bRendreCaisse();
-  if (b2b.vue === "bord") b2bRendreBord();
+  if (b2b.vue === "caisse") { b2bRendreCaisse(); b2bRendreBord(); }
   if (b2b.vue === "tarifs") b2bRendreTarifs();
 }
 

@@ -1591,3 +1591,9 @@ nav .nav-badge.live-direct { font-weight: 700; }
 /* ✅ 07/12 : montant dû (produits en dépôt-vente), caisse B2B */
 .cash-box.b2b-du-box { margin-top: 12px; background: #fffbeb; border-color: #fcd34d; }
 .cash-box.b2b-du-box .cash-box-value { color: #92400e; }
+
+/* ✅ 07/12 : B2B onglets regroupés */
+.b2b-seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin: 10px 0 6px; background: #f3f4f6; border-radius: 12px; width: fit-content; max-width: 100%; }
+.b2b-seg-btn { border: none; background: transparent; padding: 8px 14px; border-radius: 9px; font: inherit; font-size: 14px; font-weight: 600; color: #4b5563; cursor: pointer; }
+.b2b-seg-btn.active { background: #fff; color: #111827; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.b2b-titre-bord { margin: 26px 0 8px; padding-top: 18px; border-top: 1px solid #e5e7eb; }

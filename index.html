@@ -822,13 +822,10 @@
         <button class="secondary-btn" onclick="lockPro()">🔒 Verrouiller</button>
       </div>
       <div class="liv-sub">
-        <button class="secondary-btn b2b-sub-btn" data-vue="fiches" onclick="b2bNav('fiches')">🏢 Fiches</button>
-        <button class="secondary-btn b2b-sub-btn" data-vue="etabs" onclick="b2bNav('etabs')">🗺️ Établissements</button>
-        <button class="secondary-btn b2b-sub-btn" data-vue="revendeurs" onclick="b2bNav('revendeurs')">🧑‍💼 Revendeurs</button>
+        <button class="secondary-btn b2b-sub-btn" data-vue="fiches" onclick="b2bNav(b2b.dernierFiches || 'fiches')">🏢 Fiches &amp; carte</button>
         <button class="secondary-btn b2b-sub-btn" data-vue="depots" onclick="b2bNav('depots')">📦 Dépôts-ventes</button>
         <button class="secondary-btn b2b-sub-btn" data-vue="commandes" onclick="b2bNav('commandes')">🧾 Commandes</button>
-        <button class="secondary-btn b2b-sub-btn" data-vue="caisse" onclick="b2bNav('caisse')">💵 Caisse B2B</button>
-        <button class="secondary-btn b2b-sub-btn" data-vue="bord" onclick="b2bNav('bord')">📊 Tableau de bord 🔒</button>
+        <button class="secondary-btn b2b-sub-btn" data-vue="caisse" onclick="b2bNav('caisse')">💵 Caisse &amp; tableau de bord</button>
         <button class="secondary-btn b2b-sub-btn" data-vue="tarifs" onclick="b2bNav('tarifs')">🏷️ Tarifs B2B</button>
         <button class="secondary-btn" onclick="b2bCharger()">↻</button>
         <span id="b2b-etat" class="help-text"></span>
@@ -872,6 +869,12 @@
 
 
       <!-- FICHES -->
+      <!-- ✅ 07/12 : Fiches, Établissements (carte) et Revendeurs dans le même onglet -->
+      <div id="b2b-seg-fiches" class="b2b-seg hidden">
+        <button type="button" class="b2b-seg-btn" data-sous="fiches" onclick="b2bNav('fiches')">🏢 Toutes les fiches</button>
+        <button type="button" class="b2b-seg-btn" data-sous="etabs" onclick="b2bNav('etabs')">🗺️ Établissements (carte)</button>
+        <button type="button" class="b2b-seg-btn" data-sous="revendeurs" onclick="b2bNav('revendeurs')">🧑‍💼 Revendeurs</button>
+      </div>
       <div id="b2b-fiches">
         <div class="liv-filtres" style="grid-template-columns:2fr 1fr;">
           <input type="text" id="b2b-rech" placeholder="Rechercher établissement, responsable, numéro, quartier…" />
@@ -980,6 +983,7 @@
 
       <!-- TABLEAU DE BORD (code) -->
       <div id="b2b-bord" class="hidden">
+        <h3 class="b2b-titre-bord">📊 Tableau de bord B2B</h3>
         <div id="b2b-lock" class="pro-lock">
           <div style="font-size:34px;">🔒</div>
           <p class="help-text">Entre le code pour voir le tableau de bord B2B.</p>
