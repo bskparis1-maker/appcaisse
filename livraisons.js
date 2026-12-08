@@ -656,13 +656,13 @@ function livMessageLivreur(c) {
 }
 function livWhatsappClient(id) {
   const c = livParId(id);
-  window.open(`https://wa.me/${livWa(c["Téléphone"])}?text=${encodeURIComponent(livMessageClient(c))}`, "_blank");
+  window.open(waUrl(livWa(c["Téléphone"]), livMessageClient(c)), "_blank");
 }
 function livEnvoyerLivreur(id) {
   const c = livParId(id);
   const l = liv.livreurs.find((x) => x["Nom"] === c["Livreur"]);
   const t = livWa(l && l["Téléphone"]);
-  window.open(`https://wa.me/${t}?text=${encodeURIComponent(livMessageLivreur(c))}`, "_blank");
+  window.open(waUrl(t, livMessageLivreur(c)), "_blank");
 }
 
 // ---------- Formulaire ----------

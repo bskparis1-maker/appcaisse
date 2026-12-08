@@ -683,6 +683,7 @@ function showView(viewName) {
     renderStockHistoryTable();
   } else if (viewName === "clients") {
     renderClientsTable();
+    chargerRelances(); // ✅ relances faites sur les autres appareils
   } else if (viewName === "ventes") {
     initSalesDate();
     updateSalesViewForSelectedDate();
@@ -2639,7 +2640,7 @@ function renderClientsTable() {
 // =====================================================================
 // ================== ✅ CLASSEMENTS & RELANCES ==================
 // =====================================================================
-const RELANCE_KEY = "bsk_relances";            // { clientId: { at, cat } } (gardé sur cet appareil)
+const RELANCE_KEY = "bsk_relances";            // { clientId: { at, cat } } envoyées depuis cet appareil (copie partagée : Google Sheets « Relances »)
 const RELANCE_MSG_KEY = "bsk_relance_messages";
 const RELANCE_JOURS_DORMANT = 60;              // « pas commandé depuis 2 mois »
 const FIDELITE_OBJECTIF = 100000;              // total d'achats qui donne droit à -10 %
@@ -2688,9 +2689,71 @@ const RELANCE_CATS = {
 
 let relanceCat = "tous";
 
-function loadRelances() {
-  try { return JSON.parse(localStorage.getItem(RELANCE_KEY) || "{}"); } catch (e) { return {}; }
+// ✅ 08/12 : relances partagées entre tous les appareils (feuille « Relances » dans Google Sheets)
+// local = ce qui a été envoyé depuis cet appareil ; serveur = copie de Google Sheets (tous les appareils)
+// ✅ 08/12 : lien WhatsApp avec message. On passe par api.whatsapp.com/send et non wa.me :
+// la redirection de wa.me abîme les émojis (ils arrivent en « ? » dans WhatsApp, surtout sur Mac / ordinateur).
+function waUrl(numero, texte) {
+  const n = String(numero || "").replace(/\D/g, "");
+  return `https://api.whatsapp.com/send?phone=${n}${texte ? "&text=" + encodeURIComponent(String(texte).normalize("NFC")) : ""}`;
 }
+const RELANCE_SERVEUR_KEY = "bsk_relances_serveur";
+const RELANCE_ATTENTE_KEY = "bsk_relances_attente";
+function loadRelances() {
+  let local = {}, serveur = {};
+  try { local = JSON.parse(localStorage.getItem(RELANCE_KEY) || "{}"); } catch (e) {}
+  try { serveur = JSON.parse(localStorage.getItem(RELANCE_SERVEUR_KEY) || "{}"); } catch (e) {}
+  const tout = { ...serveur };
+  Object.entries(local).forEach(([k, v]) => { if (!tout[k] || String(v.at) > String(tout[k].at)) tout[k] = v; });
+  return tout;
+}
+// note une relance : sur cet appareil tout de suite, puis dans Google Sheets (renvoyée plus tard si pas d'internet)
+function noterRelances(entrees) {
+  let r = {};
+  try { r = JSON.parse(localStorage.getItem(RELANCE_KEY) || "{}"); } catch (e) {}
+  entrees.forEach((x) => { r[x.cle] = { at: x.at, cat: x.cat || "" }; });
+  try { localStorage.setItem(RELANCE_KEY, JSON.stringify(r)); } catch (e) {}
+  let file = [];
+  try { file = JSON.parse(localStorage.getItem(RELANCE_ATTENTE_KEY) || "[]"); } catch (e) {}
+  file = file.filter((x) => !entrees.some((y) => y.cle === x.cle)).concat(entrees);
+  try { localStorage.setItem(RELANCE_ATTENTE_KEY, JSON.stringify(file)); } catch (e) {}
+  envoyerRelances();
+}
+let relancesEnvoi = false;
+async function envoyerRelances() {
+  if (relancesEnvoi) return;
+  let file = [];
+  try { file = JSON.parse(localStorage.getItem(RELANCE_ATTENTE_KEY) || "[]"); } catch (e) {}
+  if (!file.length) return;
+  relancesEnvoi = true;
+  try {
+    const r = await stockJsonp("relance_add", { relances: file, appareil: navigator.platform || "" }, 20000);
+    if (r && r.ok) {
+      let reste = [];
+      try { reste = JSON.parse(localStorage.getItem(RELANCE_ATTENTE_KEY) || "[]"); } catch (e) {}
+      reste = reste.filter((x) => !file.some((y) => y.cle === x.cle && y.at === x.at));
+      try { localStorage.setItem(RELANCE_ATTENTE_KEY, JSON.stringify(reste)); } catch (e) {}
+      // copie serveur mise à jour tout de suite
+      let srv = {};
+      try { srv = JSON.parse(localStorage.getItem(RELANCE_SERVEUR_KEY) || "{}"); } catch (e) {}
+      file.forEach((x) => { if (!srv[x.cle] || String(x.at) > String(srv[x.cle].at)) srv[x.cle] = { at: x.at, cat: x.cat || "" }; });
+      try { localStorage.setItem(RELANCE_SERVEUR_KEY, JSON.stringify(srv)); } catch (e) {}
+    }
+  } catch (e) { /* pas d'internet : on réessaiera */ }
+  finally { relancesEnvoi = false; }
+}
+// récupère les relances faites sur les autres appareils
+async function chargerRelances() {
+  try {
+    const r = await stockJsonp("relance_get", null, 20000);
+    if (r && r.ok) {
+      try { localStorage.setItem(RELANCE_SERVEUR_KEY, JSON.stringify(r.relances || {})); } catch (e) {}
+      if (!document.getElementById("view-clients")?.classList.contains("hidden")) renderRelances();
+    }
+  } catch (e) {}
+}
+setTimeout(() => { envoyerRelances().then(chargerRelances); }, 2500);
+setInterval(() => { envoyerRelances(); if (!document.hidden) chargerRelances(); }, 60000);
 function loadRelanceMessages() {
   try { return JSON.parse(localStorage.getItem(RELANCE_MSG_KEY) || "{}"); } catch (e) { return {}; }
 }
@@ -2839,12 +2902,12 @@ function relancerClient(clientId) {
     .replace(/[ \t]+,/g, ",")           // prénom vide : « Bonjour  , » → « Bonjour, »
     .replace(/[ \t]{2,}/g, " ");
   const k = clientPhoneKey(c.phone);
-  window.open(`https://wa.me/221${k}?text=${encodeURIComponent(msg)}`, "_blank");
-  const r = loadRelances();
-  r[String(c.id)] = { at: new Date().toISOString(), cat: relanceCat };
-  if (relanceCat === "satisfaction") r["sat:" + String(c.id)] = { at: new Date().toISOString() };
-  if (["palier50", "palier90", "anniversaire"].includes(relanceCat)) r[relanceCat + ":" + String(c.id)] = { at: new Date().toISOString() };
-  try { localStorage.setItem(RELANCE_KEY, JSON.stringify(r)); } catch (e) {}
+  window.open(waUrl("221" + k, msg), "_blank");
+  const at = new Date().toISOString();
+  const e = [{ cle: String(c.id), at, cat: relanceCat }];
+  if (relanceCat === "satisfaction") e.push({ cle: "sat:" + String(c.id), at, cat: relanceCat });
+  if (["palier50", "palier90", "anniversaire"].includes(relanceCat)) e.push({ cle: relanceCat + ":" + String(c.id), at, cat: relanceCat });
+  noterRelances(e); // ✅ visible sur tous les appareils
   renderRelances();
 }
 
@@ -2885,8 +2948,11 @@ function sendBirthdayMessage(clientId) {
 
   if (c.phone) {
     const phoneClean = "221" + clientPhoneKey(c.phone);
-    const url = `https://wa.me/${phoneClean}?text=${encodeURIComponent(baseMessage)}`;
+    const url = waUrl(phoneClean, baseMessage);
     window.open(url, "_blank");
+    const at = new Date().toISOString();
+    noterRelances([{ cle: "anniversaire:" + String(c.id), at, cat: "anniversaire" }, { cle: String(c.id), at, cat: "anniversaire" }]);
+    if (typeof renderRelances === "function") renderRelances();
   } else {
     alert("Message à envoyer :\n\n" + baseMessage);
   }
@@ -3050,7 +3116,7 @@ function clientEnvoyerReleve(clientId) {
     return `• ${new Date(s.date).toLocaleDateString("fr-FR")} : ${items || "achat"} = ${fmt(s.total)} F`;
   });
   const texte = `Bonjour ${c.name || ""} 👋\nVoici le détail de vos achats chez ${BOUTIQUE.nom} :\n\n${lignes.join("\n")}\n\nTotal : ${fmt(total)} F (${achats.length} achat${achats.length > 1 ? "s" : ""})\nMerci pour votre fidélité 🧡`;
-  window.open(`https://wa.me/221${clientPhoneKey(c.phone)}?text=${encodeURIComponent(texte)}`, "_blank");
+  window.open(waUrl("221" + clientPhoneKey(c.phone), texte), "_blank");
 }
 
 function closeClientPopup() {
