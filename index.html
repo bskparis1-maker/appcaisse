@@ -257,6 +257,7 @@
       <div class="payment-section" style="margin-top:12px;">
         <h3>📊 Clients, classements & relances</h3>
         <div class="dashboard-summary" id="relance-kpis"></div>
+        <div class="seg-grille" id="relance-segments"></div>
         <div class="dashboard-quick" style="margin-top:10px;">
           <button class="secondary-btn relance-btn" data-cat="tous" onclick="setRelanceCat('tous')">📋 Tous</button>
           <button class="secondary-btn relance-btn" data-cat="vip" onclick="setRelanceCat('vip')">🏆 Meilleurs clients</button>
@@ -267,13 +268,15 @@
           <button class="secondary-btn relance-btn" data-cat="palier50" onclick="setRelanceCat('palier50')">💰 Cap des 50 000 F</button>
           <button class="secondary-btn relance-btn" data-cat="palier90" onclick="setRelanceCat('palier90')">🔥 Cap des 90 000 F</button>
           <button class="secondary-btn relance-btn" data-cat="anniversaire" onclick="setRelanceCat('anniversaire')">🎂 Anniversaire (72h)</button>
+          <button class="secondary-btn relance-btn" data-cat="rythme" onclick="setRelanceCat('rythme')">📅 À recontacter (rythme)</button>
+          <button class="secondary-btn relance-btn" data-cat="completer" onclick="setRelanceCat('completer')">🧹 Fiches à compléter</button>
         </div>
         <p id="relance-help" class="help-text"></p>
 
         <details class="relance-msg">
           <summary>✏️ Message WhatsApp de cette liste (modifiable)</summary>
           <textarea id="relance-message" rows="4" oninput="saveRelanceMessage(this.value)"></textarea>
-          <p class="help-text">« {prenom} » = prénom du client, « {total} » = total de ses achats, « {reste} » = ce qui lui manque pour la réduction de -10 %.<br>
+          <p class="help-text">« {prenom} » = prénom du client, « {total} » = total de ses achats, « {reste} » = ce qui lui manque pour la réduction de -10 %, « {produit} » = le produit qu'il achète le plus.<br>
             📲 Le rappel « utilise ton compte client » est ajouté automatiquement à la fin de chaque message.
             <button type="button" class="secondary-btn small-btn" onclick="resetRelanceMessage()">Remettre le message par défaut</button></p>
         </details>

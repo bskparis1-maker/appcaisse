@@ -1224,8 +1224,11 @@ function formatClientPhone(phone) {
 
 let clientFormDuplicate = null;
 
+let clientEditId = null; // ✅ 08/12 : fiche en cours de modification (null = nouveau client)
 function openAddClientModal(prefill) {
   const $ = (id) => document.getElementById(id);
+  clientEditId = null;
+  $("client-form-title").textContent = "Nouveau client";
   const p = typeof prefill === "string" ? prefill.trim() : "";
   const estNumero = p && clientPhoneKey(p).length >= 7 && !/[a-zA-Z]/.test(p);
   $("client-form-name").value = p && !estNumero ? p : "";
@@ -1239,6 +1242,7 @@ function openAddClientModal(prefill) {
 
 function closeClientFormModal() {
   document.getElementById("client-form-modal").classList.add("hidden");
+  clientEditId = null;
 }
 
 // Vérifie en direct si le numéro tapé appartient déjà à un client
@@ -1246,6 +1250,10 @@ function checkClientFormDuplicate() {
   const box = document.getElementById("client-form-duplicate");
   const phone = document.getElementById("client-form-phone").value;
   clientFormDuplicate = findClientByPhone(phone);
+  if (clientFormDuplicate && clientEditId !== null && String(clientFormDuplicate.id) === String(clientEditId)) {
+    const k = clientPhoneKey(phone);
+    clientFormDuplicate = (clients || []).find((c) => String(c.id) !== String(clientEditId) && clientPhoneKey(c.phone) === k) || null;
+  }
   if (!box) return;
   if (!clientFormDuplicate) { box.classList.add("hidden"); box.innerHTML = ""; return; }
   const c = clientFormDuplicate;
@@ -1341,6 +1349,7 @@ function saveClientFromModal(e) {
   const birthdate = $("client-form-birthdate").value; // déjà au format AAAA-MM-JJ
 
   if (!name) return showError("Le nom est obligatoire.");
+  if (clientEditId !== null) return enregistrerModifClient(name, phoneRaw, birthdate, showError);
   if (phoneRaw && clientPhoneKey(phoneRaw).length < 7) return showError("Numéro de téléphone incomplet.");
   checkClientFormDuplicate();
   if (clientFormDuplicate) return showError(`Ce numéro existe déjà (${clientFormDuplicate.name}). Choisis ce client ou corrige le numéro.`);
@@ -2571,8 +2580,14 @@ function getClientIndex() {
   const c = clientIndexCache;
   if (c.key && c.key.every((v, i) => v === key[i])) return c;
   const byId = {}, byPhone = {}, livByPhone = {};
+  // ✅ 08/12 : fiches fusionnées → les achats de l'ancienne fiche vont à la fiche gardée (alias partagés via « Relances »)
+  const alias = {};
+  Object.entries(typeof loadRelances === "function" ? loadRelances() : {}).forEach(([k, v]) => { if (k.startsWith("alias:")) alias[k.slice(6)] = String(v.cat); });
+  const ids = new Set((clients || []).map((c) => String(c.id)));
   (sales || []).forEach((s) => {
-    if (s.clientId) (byId[String(s.clientId)] = byId[String(s.clientId)] || []).push(s);
+    let id = s.clientId ? String(s.clientId) : "";
+    for (let n = 0; id && alias[id] && n < 5; n++) id = alias[id];
+    if (id && ids.has(id)) (byId[id] = byId[id] || []).push(s);
     else { const k = clientPhoneKey(s.clientPhone); if (k.length >= 9) (byPhone[k] = byPhone[k] || []).push(s); }
   });
   livs.forEach((l) => { const k = clientPhoneKey(l["Téléphone"]); if (k.length >= 9) (livByPhone[k] = livByPhone[k] || []).push(l); });
@@ -2597,7 +2612,17 @@ function getClientStats(c) {
   const derniersProduits = derniereVente
     ? (derniereVente.items || []).map((i) => i.name).filter((n) => n && !PRO_NON_PRODUCT_ITEMS.includes(proKey(n)))
     : [];
+  // ✅ 08/12 : jours d'achat distincts (rythme) et produit le plus acheté
+  const joursAchat = [...new Set(dates.map((d) => toLocalDateStr(new Date(d))))].sort();
+  const qteProd = {};
+  vraisAchats.forEach((s) => (s.items || []).forEach((i) => {
+    if (!i.name || PRO_NON_PRODUCT_ITEMS.includes(proKey(i.name))) return;
+    qteProd[i.name] = (qteProd[i.name] || 0) + (Number(i.qty) || 0);
+  }));
+  const produitFavori = Object.entries(qteProd).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
   return {
+    joursAchat,
+    produitFavori,
     achats: vraisAchats.length,
     total,
     panier: vraisAchats.length ? total / vraisAchats.length : 0,
@@ -2680,6 +2705,30 @@ const RELANCE_CATS = {
   anniversaire: {
     help: "Clients dont l'anniversaire est dans les 72 heures (date de naissance renseignée dans la fiche). La remise anniversaire de -30 % s'applique toute seule en caisse quand le client est choisi.",
     msg: "Joyeux anniversaire {prenom} 🎉🥳\n\nToute l'équipe BSK te souhaite une magnifique journée 🧡\nPour l'occasion, tu bénéficies de -30 % sur toute la boutique, valable 72h 🎁\n\nÀ très vite chez BSK !"
+  },
+  rythme: {
+    help: "Clients qui achètent régulièrement et dont le prochain achat est attendu cette semaine (calculé d'après le temps moyen entre leurs achats). Écris-leur juste avant qu'ils manquent de parfum.",
+    msg: "Bonjour {prenom} 👋\n\nC'est BSK ! Ton {produit} doit bientôt être fini 😉\nOn te prépare ta recharge ? On peut aussi te livrer directement 🛵\n\nÀ très vite 💛"
+  },
+  champion: {
+    help: "🏆 Champions : au moins 4 achats et un achat il y a moins de 60 jours. Ce sont tes meilleurs clients : chouchoute-les (nouveautés en avant-première, petit cadeau).",
+    msg: "Bonjour {prenom} 💛\n\nTu fais partie de nos clientes les plus fidèles chez BSK, merci du fond du cœur !\nTu es la première informée : nous avons reçu de nouvelles senteurs cette semaine 😍\n\nÀ très vite chez BSK 🎁"
+  },
+  fidele: {
+    help: "💛 Fidèles : 2 ou 3 achats et un achat il y a moins de 60 jours. Encourage-les à revenir pour devenir des champions.",
+    msg: "Bonjour {prenom} 😊\n\nMerci de revenir chez BSK ! Tu as déjà cumulé {total} d'achats.\nPlus que {reste} et tu profites de -10 % 🎁\n\nÀ très vite 💛"
+  },
+  risque: {
+    help: "⚠️ À risque : de bons clients qui ont ralenti (pas d'achat depuis 2 à 4 mois, ou bien plus longtemps que d'habitude). C'est maintenant qu'il faut les rappeler, avant qu'ils partent.",
+    msg: "Bonjour {prenom} 👋\n\nTu nous manques chez BSK ! Ça fait un moment qu'on ne t'a pas vue 🥺\nTon {produit} est toujours disponible, et on a aussi des nouveautés qui devraient te plaire.\n\nRéponds-nous et on te livre où tu veux 🛵💛"
+  },
+  perdu: {
+    help: "😢 Perdus : pas d'achat depuis plus de 4 mois. Un message avec une petite attention peut les faire revenir.",
+    msg: "Bonjour {prenom} 👋\n\nÇa fait longtemps ! Toute l'équipe BSK pense à toi 💛\nPasse nous voir cette semaine : une petite surprise t'attend avec ton prochain achat 🎁\n\nÀ très vite !"
+  },
+  completer: {
+    help: "Fiches incomplètes : nom manquant, date de naissance manquante (pas de -30 % d'anniversaire sans elle), numéro invalide ou doublon (même numéro sur 2 fiches). Complète-les avec ✏️ ou demande l'info par WhatsApp.",
+    msg: "Bonjour {prenom} 👋\n\nC'est BSK ! Pour profiter de ta remise de -30 % le jour de ton anniversaire 🎂, peux-tu nous envoyer ta date de naissance (jour et mois) ?\n\nMerci et à très vite 💛"
   },
   jamais: {
     help: "Clients enregistrés qui n'ont encore rien acheté (contact pris, live, demande de prix…).",
@@ -2818,7 +2867,28 @@ function computeRelanceLists() {
   const jamais = all.filter((x) => x.st.achats === 0)
     .sort((a, b) => new Date(b.c.createdAt || 0) - new Date(a.c.createdAt || 0));
   const tous = all.slice().sort((a, b) => b.st.total - a.st.total || String(a.c.name).localeCompare(String(b.c.name), "fr"));
-  return { vip, dormant, nouveau, jamais, satisfaction, palier50, palier90, anniversaire, tous, all };
+
+  // ✅ 08/12 : catégories automatiques, rythme d'achat, fiches à compléter
+  all.forEach((x) => { x.seg = clientSegment(x.st); x.rythme = clientRythme(x.st); x.manques = clientManques(x.c); });
+  const parTotal = (a, b) => b.st.total - a.st.total;
+  const recent = (x, j) => x.relanceJours !== null && x.relanceJours < j;
+  const champion = all.filter((x) => x.seg.cle === "champion").sort(parTotal);
+  const fidele = all.filter((x) => x.seg.cle === "fidele").sort(parTotal);
+  const risque = all.filter((x) => x.seg.cle === "risque").sort((a, b) => (recent(a, 30) - recent(b, 30)) || parTotal(a, b));
+  const perdu = all.filter((x) => x.seg.cle === "perdu").sort((a, b) => (recent(a, 30) - recent(b, 30)) || parTotal(a, b));
+  const rythme = all.filter((x) => x.rythme && x.rythme.aRecontacter)
+    .sort((a, b) => (recent(a, 7) - recent(b, 7)) || a.rythme.diff - b.rythme.diff);
+  // doublons : même numéro sur plusieurs fiches
+  const parTel = {};
+  all.forEach((x) => { const k = clientPhoneKey(x.c.phone); if (k.length >= 9) (parTel[k] = parTel[k] || []).push(x); });
+  all.forEach((x) => {
+    const k = clientPhoneKey(x.c.phone);
+    x.doublons = k.length >= 9 ? parTel[k].filter((y) => y !== x) : [];
+    if (x.doublons.length) x.manques = x.manques.concat(["doublon"]);
+  });
+  const completer = all.filter((x) => x.manques.length)
+    .sort((a, b) => (b.manques.includes("doublon") - a.manques.includes("doublon")) || parTotal(a, b));
+  return { vip, dormant, nouveau, jamais, satisfaction, palier50, palier90, anniversaire, tous, all, champion, fidele, risque, perdu, rythme, completer };
 }
 
 function renderRelances() {
@@ -2835,6 +2905,21 @@ function renderRelances() {
     `<div class="card"><div class="label">À relancer (+2 mois)</div><div class="value">${fmt(L.dormant.length)}</div><div class="sub">≈ ${fmt(caDormant)} FCFA si chacun revient 1 fois</div></div>` +
     `<div class="card"><div class="label">Nouveaux à fidéliser</div><div class="value">${fmt(L.nouveau.length)}</div></div>` +
     `<div class="card"><div class="label">Jamais acheté</div><div class="value">${fmt(L.jamais.length)}</div></div>`;
+
+  // ✅ 08/12 : catégories de clients (cartes cliquables) + qualité de la base
+  const seg = document.getElementById("relance-segments");
+  if (seg) {
+    const ca = (l) => l.reduce((t, x) => t + x.st.total, 0);
+    const nb = L.all.length || 1;
+    const complets = L.all.length - L.completer.length;
+    seg.innerHTML = [["champion", "🏆 Champions"], ["fidele", "💛 Fidèles"], ["nouveau", "🌱 Nouveaux"], ["risque", "⚠️ À risque"], ["perdu", "😢 Perdus"], ["jamais", "💤 Jamais acheté"]]
+      .map(([k, l]) => `<button type="button" class="seg-card seg-${k} ${relanceCat === k ? "active" : ""}" onclick="setRelanceCat('${k}')">
+        <span class="seg-l">${l}</span><span class="seg-n">${fmt(L[k].length)}</span><span class="seg-s">${fmt(ca(L[k]))} F dépensés</span></button>`).join("") +
+      `<button type="button" class="seg-card seg-rythme ${relanceCat === "rythme" ? "active" : ""}" onclick="setRelanceCat('rythme')">
+        <span class="seg-l">📅 À recontacter cette semaine</span><span class="seg-n">${fmt(L.rythme.length)}</span><span class="seg-s">selon leur rythme d'achat</span></button>
+      <button type="button" class="seg-card seg-completer ${relanceCat === "completer" ? "active" : ""}" onclick="setRelanceCat('completer')">
+        <span class="seg-l">🧹 Base complète à</span><span class="seg-n">${Math.round((complets / nb) * 100)} %</span><span class="seg-s">${fmt(L.completer.length)} fiche(s) à compléter</span></button>`;
+  }
 
   document.querySelectorAll(".relance-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.cat === relanceCat);
@@ -2872,17 +2957,21 @@ function renderRelances() {
       ? `<small class="${x.relanceJours < 30 ? "text-pos" : "help-text"}">✅ relancé ${joursTexte(x.relanceJours)}</small><br>` : "";
     const wa = clientPhoneKey(c.phone).length >= 9;
     const faite = sat ? x.enqueteFaite : palier ? x.palierFait[relanceCat] : anniv ? x.annivFait
-      : x.relanceJours !== null && x.relanceJours < 30;
+      : x.relanceJours !== null && x.relanceJours < (relanceCat === "rythme" ? 7 : 30);
     return `<tr class="${faite ? "relance-faite" : ""}">
       <td>${rang}</td>
-      <td><strong>${proEscape(c.name)}</strong>${isClientBirthdaySoon(c) ? " 🎂" : ""}<br><small>${proEscape(c.phone || "pas de numéro")}</small>${sat && st.derniersProduits.length ? `<br><small class="help-text">🛍️ ${proEscape(st.derniersProduits.join(", "))}</small>` : ""}</td>
+      <td><strong>${proEscape(c.name)}</strong>${isClientBirthdaySoon(c) ? " 🎂" : ""} <span class="seg-badge seg-${x.seg.cle}" title="${proEscape(x.seg.aide)}">${x.seg.ico} ${x.seg.label}</span><br><small>${proEscape(c.phone || "pas de numéro")}</small>${sat && st.derniersProduits.length ? `<br><small class="help-text">🛍️ ${proEscape(st.derniersProduits.join(", "))}</small>` : ""}
+        ${relanceCat === "completer" ? `<div class="manques">${x.manques.map((m) => `<span class="manque">${{ nom: "nom manquant", anniversaire: "pas de date de naissance", telephone: "numéro invalide", doublon: "doublon : " + x.doublons.map((d) => proEscape(d.c.name)).join(", ") }[m]}</span>`).join("")}</div>` : ""}
+        ${x.rythme && (relanceCat === "rythme" || relanceCat === "risque") ? `<br><small class="help-text">🔁 achète tous les ~${x.rythme.intervalle} j${st.produitFavori ? " • souvent " + proEscape(st.produitFavori) : ""}</small>` : ""}</td>
       <td>${st.adresse ? proEscape(st.adresse) : "—"}</td>
       <td>${st.achats}${st.livraisons ? ` <small class="help-text">(${st.livraisons} livr.)</small>` : ""}</td>
       <td>${fmt(st.total)} FCFA${palier ? `<br><small class="text-neg">reste ${fmt(FIDELITE_OBJECTIF - st.total)} pour -10 %</small>`
         : anniv ? `<br><small class="help-text">🎂 ${formatBirthdateShort(c.birthdate)} (${joursAvantAnniversaire(c) === 0 ? "aujourd'hui" : "dans " + joursAvantAnniversaire(c) + " j"})</small>`
         : st.achats > 1 ? `<br><small class="help-text">panier ${fmt(st.panier)}</small>` : ""}</td>
-      <td>${sat && st.heuresDepuis !== null ? (st.heuresDepuis < 24 ? `il y a ${Math.max(1, Math.round(st.heuresDepuis))} h` : joursTexte(st.joursDepuis)) : joursTexte(st.joursDepuis)}</td>
+      <td>${sat && st.heuresDepuis !== null ? (st.heuresDepuis < 24 ? `il y a ${Math.max(1, Math.round(st.heuresDepuis))} h` : joursTexte(st.joursDepuis)) : joursTexte(st.joursDepuis)}${relanceCat === "rythme" && x.rythme ? `<br><small class="${x.rythme.diff < 0 ? "text-neg" : "text-pos"}">attendu ${x.rythme.diff === 0 ? "aujourd'hui" : x.rythme.diff > 0 ? "dans " + x.rythme.diff + " j" : "depuis " + -x.rythme.diff + " j"}</small>` : ""}</td>
       <td>${relance}<button class="small-btn" onclick="openClientPopup('${c.id}')">📋 Détail des achats</button>
+        <button class="small-btn" onclick="openEditClientModal('${c.id}')">✏️ Modifier</button>
+        ${relanceCat === "completer" && x.doublons.length ? `<button class="small-btn" onclick="fusionnerClients('${c.id}')">🔗 Fusionner</button>` : ""}
         ${wa ? `<button class="small-btn" onclick="relancerClient('${c.id}')">💬 WhatsApp</button>` : `<small class="help-text">pas de numéro</small>`}</td>
     </tr>`;
   }).join("") + (list.length > max ? `<tr><td colspan="7" class="help-text">… et ${list.length - max} autres : utilise la recherche.</td></tr>` : "");
@@ -2897,6 +2986,7 @@ function relancerClient(clientId) {
   const st = getClientStats(c);
   const msg = (getRelanceMessage(relanceCat).trim() + "\n\n" + RAPPEL_COMPTE_CLIENT)
     .replace(/\{prenom\}/g, prenom)
+    .replace(/\{produit\}/g, st.produitFavori || "parfum")
     .replace(/\{total\}/g, fmt(st.total) + " FCFA")
     .replace(/\{reste\}/g, fmt(Math.max(0, FIDELITE_OBJECTIF - st.total)) + " FCFA")
     .replace(/[ \t]+,/g, ",")           // prénom vide : « Bonjour  , » → « Bonjour, »
@@ -6221,4 +6311,131 @@ function renderBeneficeView() {
       <p class="help-text">Bénéfice par produit calculé au prix de vente, avant remises. Le bénéfice des ventes, lui, tient compte des remises.</p>
     </div>
     <p class="help-text">Bénéfice = argent encaissé − prix d'achat des produits vendus (même calcul que « 💰 Résultat »). Vente à crédit : le coût compte le jour où le produit sort, l'argent quand le client paie. Les ventes B2B (gros, dépôt-vente) sont dans l'onglet B2B.</p>`;
+}
+
+
+// =====================================================================
+// ✅ 08/12 : EXPLOITER LA BASE CLIENTS
+//   • catégories automatiques (champions, fidèles, nouveaux, à risque, perdus)
+//   • « à recontacter cette semaine » selon le rythme d'achat de chaque client
+//   • fiches à compléter (nom, date de naissance, numéro, doublons) + modification et fusion
+// =====================================================================
+function clientRythme(st) {
+  const j = st.joursAchat || [];
+  if (j.length < 2) return null;
+  const premier = new Date(j[0] + "T12:00:00"), dernier = new Date(j[j.length - 1] + "T12:00:00");
+  const intervalle = Math.round((dernier - premier) / 86400000 / (j.length - 1));
+  if (intervalle < 5 || intervalle > 150) return null;
+  const attendu = new Date(dernier); attendu.setDate(attendu.getDate() + intervalle);
+  const auj = new Date(todayLocalStr() + "T12:00:00");
+  const diff = Math.round((attendu - auj) / 86400000); // > 0 : dans X jours ; < 0 : en retard
+  // à recontacter : attendu dans les 7 jours, ou en retard de moins d'un intervalle (au-delà : « à risque »)
+  return { intervalle, attendu: toLocalDateStr(attendu), diff, aRecontacter: diff <= 7 && -diff <= Math.max(7, intervalle) };
+}
+
+function clientSegment(st) {
+  const j = st.joursDepuis, n = st.achats;
+  const r = clientRythme(st);
+  if (!n) return { cle: "jamais", ico: "💤", label: "Jamais acheté", aide: "Enregistré mais aucun achat." };
+  if (j > 120) return { cle: "perdu", ico: "😢", label: "Perdu", aide: "Pas d'achat depuis plus de 4 mois." };
+  if (j > 60 || (n >= 2 && r && -r.diff > Math.max(14, r.intervalle))) return { cle: "risque", ico: "⚠️", label: "À risque", aide: "N'achète plus comme avant." };
+  if (n >= 4) return { cle: "champion", ico: "🏆", label: "Champion", aide: "4 achats ou plus, et récemment." };
+  if (n >= 2) return { cle: "fidele", ico: "💛", label: "Fidèle", aide: "2 ou 3 achats, et récemment." };
+  return { cle: "nouveau", ico: "🌱", label: "Nouveau", aide: "Un seul achat, récent." };
+}
+
+function clientManques(c) {
+  const m = [];
+  const nom = String(c.name || "").trim();
+  if (!nom || /^client\b/i.test(nom) || !/[^\W\d_]{2,}/.test(nom)) m.push("nom");
+  if (!parseClientBirthdate(c)) m.push("anniversaire");
+  if (clientPhoneKey(c.phone).length < 9) m.push("telephone");
+  return m;
+}
+
+// ---------- modifier une fiche ----------
+function openEditClientModal(id) {
+  const c = (clients || []).find((x) => String(x.id) === String(id));
+  if (!c) return;
+  const $ = (i) => document.getElementById(i);
+  clientEditId = c.id;
+  $("client-form-title").textContent = "Modifier le client";
+  $("client-form-name").value = c.name || "";
+  $("client-form-phone").value = c.phone || "";
+  const b = parseClientBirthdate(c);
+  $("client-form-birthdate").value = b ? toLocalDateStr(b) : "";
+  $("client-form-error").classList.add("hidden");
+  checkClientFormDuplicate();
+  $("client-form-modal").classList.remove("hidden");
+  setTimeout(() => $(c.name ? "client-form-birthdate" : "client-form-name").focus(), 50);
+}
+
+async function enregistrerModifClient(name, phoneRaw, birthdate, showError) {
+  if (phoneRaw && clientPhoneKey(phoneRaw).length < 7) return showError("Numéro de téléphone incomplet.");
+  checkClientFormDuplicate();
+  if (clientFormDuplicate) return showError(`Ce numéro est déjà celui de ${clientFormDuplicate.name}. Utilise « 🔗 Fusionner » dans « Fiches à compléter ».`);
+  const c = (clients || []).find((x) => String(x.id) === String(clientEditId));
+  if (!c) return showError("Client introuvable.");
+  const maj = { id: c.id, name, phone: formatClientPhone(phoneRaw), birthdate: birthdate || "" };
+  const btn = document.querySelector("#client-form-modal button[type=submit]");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳…"; }
+  try {
+    const r = await stockJsonp("updateClient", { client: maj }, 20000);
+    if (!r || !r.ok) throw new Error((r && r.error) || "pas de réponse");
+    Object.assign(c, maj);
+    saveClients(clients);
+    clientIndexCache = { key: null };
+    closeClientFormModal();
+    renderClientsTable();
+  } catch (e) {
+    showError("⚠️ Pas enregistré dans Google Sheets (" + e.message + "). Si le message parle d'action inconnue, mets à jour Code.gs. Sinon vérifie internet et réessaie.");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Enregistrer"; }
+  }
+}
+
+// ---------- fusionner deux fiches avec le même numéro ----------
+async function fusionnerClients(id) {
+  const a = (clients || []).find((x) => String(x.id) === String(id));
+  if (!a) return;
+  const k = clientPhoneKey(a.phone);
+  const autres = (clients || []).filter((x) => x !== a && clientPhoneKey(x.phone) === k);
+  if (!autres.length) return alert("Plus de doublon pour ce numéro.");
+  const fiches = [a, ...autres];
+  // on garde la fiche la plus complète, puis la plus ancienne
+  const nbAchats = (c) => (getClientIndex().byId[String(c.id)] || []).length;
+  const score = (c) => nbAchats(c) * 10 + (clientManques(c).includes("nom") ? 0 : 2) + (parseClientBirthdate(c) ? 1 : 0);
+  fiches.sort((x, y) => score(y) - score(x) || new Date(x.createdAt || 0) - new Date(y.createdAt || 0));
+  const garde = fiches[0], supprimees = fiches.slice(1);
+  const nom = clientManques(garde).includes("nom") ? (supprimees.find((c) => !clientManques(c).includes("nom")) || garde).name : garde.name;
+  const naissance = parseClientBirthdate(garde) || supprimees.map(parseClientBirthdate).find(Boolean) || null;
+  const ok = await requirePassword({
+    title: "🔗 Fusionner les fiches",
+    messageIsHtml: true,
+    message: `Même numéro (${proEscape(a.phone)}) sur ${fiches.length} fiches.<br><br>On garde : <strong>${proEscape(nom)}</strong>${naissance ? " (né(e) le " + proEscape(naissance.toLocaleDateString("fr-FR")) + ")" : ""}<br>
+      On supprime : ${supprimees.map((c) => proEscape(c.name || "sans nom")).join(", ")}<br><br>
+      <small>Les achats des fiches supprimées sont gardés et comptés pour la fiche gardée.</small><br>Entre le code pour confirmer.`,
+    confirmLabel: "Fusionner"
+  });
+  if (!ok) return;
+  try {
+    const maj = { id: garde.id, name: nom, phone: garde.phone, birthdate: naissance ? toLocalDateStr(naissance) : "" };
+    let r = await stockJsonp("updateClient", { client: maj }, 20000);
+    if (!r || !r.ok) throw new Error((r && r.error) || "pas de réponse");
+    for (const c of supprimees) {
+      r = await stockJsonp("deleteClient", { id: c.id, code: PRO_PASSWORD }, 20000);
+      if (!r || !r.ok) throw new Error((r && r.error) || "pas de réponse");
+    }
+    // les achats des fiches supprimées restent comptés pour la fiche gardée, sur tous les appareils
+    noterRelances(supprimees.map((c) => ({ cle: "alias:" + String(c.id), at: new Date().toISOString(), cat: String(garde.id) })));
+    Object.assign(garde, maj);
+    clients = clients.filter((c) => !supprimees.includes(c));
+    saveClients(clients);
+    clientIndexCache = { key: null };
+    renderClientsTable();
+    alert(`✅ Fiches fusionnées : ${nom}.`);
+  } catch (e) {
+    alert("⚠️ Fusion pas terminée (" + e.message + "). Recharge la page puis réessaie.");
+    fetchClientsFromSheet();
+  }
 }

@@ -1624,3 +1624,23 @@ button.b2b-chip { cursor: pointer; margin: 2px; }
 .b2b-fc-evt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid #f3f4f6; font-size: 14px; }
 .b2b-fc-evt button { width: auto !important; margin: 0 !important; }
 .b2b-fc-ico { font-size: 18px; line-height: 1.2; }
+
+/* ✅ 08/12 : catégories de clients, rythme, fiches à compléter */
+.seg-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+.seg-card { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid #e5e7eb; background: #fff; cursor: pointer; font: inherit; }
+.seg-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.seg-card.active { outline: 2px solid #111827; }
+.seg-l { font-size: 13px; font-weight: 600; color: #374151; }
+.seg-n { font-size: 22px; font-weight: 800; color: #111827; }
+.seg-s { font-size: 12px; color: #6b7280; }
+.seg-champion { background: #fefce8; border-color: #fde68a; }
+.seg-fidele { background: #fff7ed; border-color: #fed7aa; }
+.seg-nouveau { background: #f0fdf4; border-color: #bbf7d0; }
+.seg-risque { background: #fff1f2; border-color: #fecdd3; }
+.seg-perdu { background: #f3f4f6; border-color: #e5e7eb; }
+.seg-jamais { background: #f8fafc; border-color: #e2e8f0; }
+.seg-rythme { background: #eff6ff; border-color: #bfdbfe; }
+.seg-completer { background: #faf5ff; border-color: #e9d5ff; }
+.seg-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid #e5e7eb; vertical-align: 1px; white-space: nowrap; }
+.manques { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.manque { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: #fee2e2; color: #b91c1c; }
