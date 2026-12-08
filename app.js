@@ -330,7 +330,8 @@ function fetchClientsFromSheet() {
           name: c.name || "",
           phone: c.phone || "",
           createdAt: c.createdAt || new Date().toISOString(),
-          birthdate: c.birthdate || ""
+          birthdate: c.birthdate || "",
+          parrainId: c.parrainId ? String(c.parrainId) : "" // ✅ 08/12 : parrainage
         }));
         saveClients(clients);
       }
@@ -497,6 +498,7 @@ function fetchSalesFromSheet() {
             promoDiscount: Number(info.promoDiscount) || 0,
             manualDiscount: Number(info.manualDiscount) || 0,
             birthdayDiscount: Number(info.birthdayDiscount) || 0,
+            parrainageDiscount: Number(info.parrainageDiscount) || 0, // ✅ bon parrainage -50 %
             clientId: info.clientId || "",
             clientName: info.clientName || "",
             clientPhone: info.clientPhone || "",
@@ -1051,10 +1053,20 @@ function calculateCartTotals() {
     }
   }
 
-  let finalTotal = baseTotal - promoDiscount - manualDiscount - birthdayDiscount;
+  // ✅ 08/12 : bon de parrainage -50 % (remplace les autres remises, c'est la plus forte)
+  let parrainageDiscount = 0, parrainageBons = 0;
+  if (!wholesaleMode && select && select.value) {
+    parrainageBons = parrainageInfo(select.value).dispo;
+    if (parrainageBons > 0 && String(parrainageGarder) !== String(select.value)) {
+      promoDiscount = 0; reglesDetail = []; manualDiscount = 0; birthdayDiscount = 0; isBirthdayClient = false;
+      parrainageDiscount = Math.round(baseTotal * PARRAINAGE_TAUX / 100);
+    }
+  }
+
+  let finalTotal = baseTotal - promoDiscount - manualDiscount - birthdayDiscount - parrainageDiscount;
   if (finalTotal < 0) finalTotal = 0;
 
-  return { baseTotal, promoDiscount, manualDiscount, birthdayDiscount, isBirthdayClient, finalTotal, reglesDetail };
+  return { baseTotal, promoDiscount, manualDiscount, birthdayDiscount, parrainageDiscount, parrainageBons, isBirthdayClient, finalTotal, reglesDetail };
 }
 
 function renderCart() {
@@ -1096,11 +1108,13 @@ function renderCart() {
   // détail des remises sous le total
   const detail = document.getElementById("cart-total-detail");
   if (detail) {
-    const rem = totals.promoDiscount + totals.manualDiscount + totals.birthdayDiscount;
-    detail.textContent = rem > 0
-      ? `Avant remise ${fmt(totals.baseTotal)} F • remise −${fmt(rem)} F${totals.isBirthdayClient ? " (anniversaire −30 %)" : ""}` +
+    const rem = totals.promoDiscount + totals.manualDiscount + totals.birthdayDiscount + totals.parrainageDiscount;
+    detail.innerHTML = proEscape(rem > 0
+      ? `Avant remise ${fmt(totals.baseTotal)} F • remise −${fmt(rem)} F${totals.parrainageDiscount ? ` (🤝 bon parrainage −${PARRAINAGE_TAUX} %)` : totals.isBirthdayClient ? " (anniversaire −30 %)" : ""}` +
         (totals.reglesDetail.length ? ` (${totals.reglesDetail.map((r) => r.nom).join(", ")})` : "")
-      : "";
+      : "") +
+      (totals.parrainageDiscount ? ` <button type="button" class="secondary-btn small-btn" onclick="parrainageGarderBon(true)">Garder le bon pour plus tard</button>`
+        : totals.parrainageBons > 0 ? `<div>🤝 Bon parrainage −${PARRAINAGE_TAUX} % gardé pour plus tard <button type="button" class="secondary-btn small-btn" onclick="parrainageGarderBon(false)">L'utiliser maintenant</button></div>` : "");
   }
   updateMonnaie();
 }
@@ -1165,6 +1179,7 @@ function removeCartItem(index) {
 
 function clearCart() {
   cart = [];
+  parrainageGarder = null;
   const recu = document.getElementById("cash-recu");
   if (recu) recu.value = "";
   const remise = document.getElementById("remise-details");
@@ -1239,6 +1254,7 @@ function openAddClientModal(prefill) {
   $("client-form-phone").value = estNumero ? p : "";
   $("client-form-birthdate").value = "";
   $("client-form-error").classList.add("hidden");
+  parrainFormInit(null);
   checkClientFormDuplicate();
   $("client-form-modal").classList.remove("hidden");
   setTimeout(() => $("client-form-phone").focus(), 50);
@@ -1294,6 +1310,7 @@ function renderClientPicker() {
   if (c) {
     picked.innerHTML = `👤 <strong>${proEscape(c.name)}</strong>${c.phone ? " • " + proEscape(c.phone) : ""}` +
       `${isClientBirthdaySoon(c) ? ` <span class="badge pos">🎂 -30 %</span>` : ""}` +
+      `${parrainageInfo(c.id).dispo > 0 ? ` <span class="badge pos" title="Bon de parrainage">🤝 -${PARRAINAGE_TAUX} %${parrainageInfo(c.id).dispo > 1 ? " ×" + parrainageInfo(c.id).dispo : ""}</span>` : ""}` +
       ` <button type="button" class="secondary-btn small-btn" onclick="clientPickerClear()">✕ Changer</button>`;
     picked.classList.remove("hidden");
     input.classList.add("hidden");
@@ -1318,7 +1335,7 @@ function clientPickerSearch() {
     .slice(0, 8);
   list.innerHTML = res.map((c) =>
     `<button type="button" onclick="clientPickerChoose('${proEscape(String(c.id))}')">` +
-    `<strong>${proEscape(c.name)}</strong> <small>${proEscape(c.phone || "")}</small>${isClientBirthdaySoon(c) ? " 🎂" : ""}</button>`).join("") +
+    `<strong>${proEscape(c.name)}</strong> <small>${proEscape(c.phone || "")}</small>${isClientBirthdaySoon(c) ? " 🎂" : ""}${parrainageInfo(c.id).dispo > 0 ? " 🤝" : ""}</button>`).join("") +
     (res.length ? "" : `<div class="help-text" style="padding:6px 8px;">Aucun client trouvé.</div>`) +
     `<button type="button" class="client-picker-new" onclick="openAddClientModal(${proEscape(JSON.stringify(q))})">➕ Nouveau client « ${proEscape(q)} »</button>`;
   list.classList.remove("hidden");
@@ -1353,6 +1370,8 @@ function saveClientFromModal(e) {
   const birthdate = $("client-form-birthdate").value; // déjà au format AAAA-MM-JJ
 
   if (!name) return showError("Le nom est obligatoire.");
+  const parrainErreur = parrainFormErreur(phoneRaw);
+  if (parrainErreur) return showError(parrainErreur);
   if (clientEditId !== null) return enregistrerModifClient(name, phoneRaw, birthdate, showError);
   if (phoneRaw && clientPhoneKey(phoneRaw).length < 7) return showError("Numéro de téléphone incomplet.");
   checkClientFormDuplicate();
@@ -1367,16 +1386,19 @@ function saveClientFromModal(e) {
     name,
     phone: formatClientPhone(phoneRaw),
     createdAt: new Date().toISOString(),
-    birthdate
+    birthdate,
+    parrainId: parrainFormId || ""
   };
 
   clients.push(newClient);
   saveClients(clients);
   sendClientToSheet(newClient);
 
+  const parrain = newClient.parrainId ? clients.find((c) => String(c.id) === String(newClient.parrainId)) : null;
   closeClientFormModal();
   renderClientsTable();
   selectClientInCaisse(newClient.id); // ✅ le nouveau client est déjà choisi dans la caisse
+  if (parrain) alert(`🤝 ${newClient.name} est parrainé(e) par ${parrain.name}.\n\nDès que ${newClient.name} fait son premier achat, ${parrain.name} gagne un bon de -${PARRAINAGE_TAUX} % sur son prochain achat (appliqué tout seul en caisse).`);
 }
 
 // ================== CONFIRMATION VENTE ==================
@@ -1493,15 +1515,20 @@ function confirmSale() {
   let promoDiscount = totals.promoDiscount || 0;
   let manualDiscount = totals.manualDiscount || 0;
   let birthdayDiscount = totals.birthdayDiscount || 0;
+  let parrainageDiscount = totals.parrainageDiscount || 0;
 
   if (wholesaleMode) {
     promoDiscount = 0;
     manualDiscount = 0;
     birthdayDiscount = 0;
+    parrainageDiscount = 0;
   }
 
   let fullDiscountReason = userReason;
-  if (birthdayDiscount > 0) {
+  if (parrainageDiscount > 0) {
+    if (fullDiscountReason) fullDiscountReason += " + ";
+    fullDiscountReason += `bon parrainage -${PARRAINAGE_TAUX}%`;
+  } else if (birthdayDiscount > 0) {
     if (fullDiscountReason) fullDiscountReason += " + ";
     fullDiscountReason += "remise anniversaire -30%";
   } else if (promoDiscount > 0) {
@@ -1510,7 +1537,7 @@ function confirmSale() {
   }
 
   const baseTotal = totals.baseTotal;
-  const totalDiscount = promoDiscount + manualDiscount + birthdayDiscount;
+  const totalDiscount = promoDiscount + manualDiscount + birthdayDiscount + parrainageDiscount;
   const finalTotal = Math.max(0, baseTotal - totalDiscount);
 
   const sale = {
@@ -1529,6 +1556,7 @@ function confirmSale() {
     promoDiscount,
     manualDiscount,
     birthdayDiscount,
+    parrainageDiscount,
     discountAmount: totalDiscount,
     discountReason: fullDiscountReason,
     clientId,
@@ -1787,7 +1815,8 @@ function openReceiptWindow(sale) {
   const remises = [
     ["Remise promo", Number(sale.promoDiscount) || 0],
     ["Remise", Number(sale.manualDiscount) || 0],
-    ["Remise anniversaire 🎂", Number(sale.birthdayDiscount) || 0]
+    ["Remise anniversaire 🎂", Number(sale.birthdayDiscount) || 0],
+    ["Bon parrainage 🤝", Number(sale.parrainageDiscount) || 0]
   ].filter(([, v]) => v > 0);
   if (!remises.length && Number(sale.discountAmount) > 0) remises.push(["Remise", Number(sale.discountAmount)]);
   const totalRemises = remises.reduce((s, [, v]) => s + v, 0);
@@ -2661,6 +2690,119 @@ function joursTexte(j) {
 }
 
 // L'onglet Clients n'affiche plus qu'une seule liste : « Classements & relances » (catégorie « Tous » par défaut)
+// =====================================================================
+// ================== 🤝 PARRAINAGE (08/12) ==================
+// =====================================================================
+// Un nouveau client indique son parrain (fiche client, colonne « Parrain » de la feuille Clients).
+// Quand le filleul fait son 1er achat, le parrain gagne un bon de -50 % sur son prochain achat.
+// Bons gagnés = filleuls qui ont acheté ; bons utilisés = ventes du parrain avec « parrainageDiscount ».
+// Tout est recalculé à partir des fiches et des ventes : même résultat sur tous les appareils.
+const PARRAINAGE_TAUX = 50;
+let parrainageGarder = null; // id du client qui garde son bon pour plus tard (vente en cours)
+let parrainageCache = { key: null };
+
+function parrainageIndex() {
+  const key = [clients, (clients || []).length, sales, (sales || []).length];
+  if (parrainageCache.key && parrainageCache.key.every((v, i) => v === key[i])) return parrainageCache;
+  const filleuls = {};
+  (clients || []).forEach((c) => { if (c.parrainId) (filleuls[String(c.parrainId)] = filleuls[String(c.parrainId)] || []).push(c); });
+  // ventes qui ont utilisé un bon (fiches fusionnées comprises)
+  const utilises = {};
+  const alias = {};
+  Object.entries(typeof loadRelances === "function" ? loadRelances() : {}).forEach(([k, v]) => { if (k.startsWith("alias:")) alias[k.slice(6)] = String(v.cat); });
+  (sales || []).forEach((s) => {
+    if (!(Number(s.parrainageDiscount) > 0) || !s.clientId) return;
+    let id = String(s.clientId);
+    for (let n = 0; alias[id] && n < 5; n++) id = alias[id];
+    utilises[id] = (utilises[id] || 0) + 1;
+  });
+  parrainageCache = { key, filleuls, utilises, infos: {} };
+  return parrainageCache;
+}
+
+function parrainageInfo(clientId) {
+  const idx = parrainageIndex();
+  const k = String(clientId);
+  if (idx.infos[k]) return idx.infos[k];
+  const filleuls = (idx.filleuls[k] || []).map((f) => ({ id: f.id, name: f.name, aAchete: getClientStats(f).achats > 0 }));
+  const gagnes = filleuls.filter((f) => f.aAchete).length;
+  const utilises = idx.utilises[k] || 0;
+  return (idx.infos[k] = { filleuls, gagnes, utilises, attente: filleuls.length - gagnes, dispo: Math.max(0, gagnes - utilises) });
+}
+
+function parrainageGarderBon(garder) {
+  const select = document.getElementById("client-select");
+  parrainageGarder = garder && select ? select.value : null;
+  renderCart();
+}
+
+// ---------- champ « Parrainé(e) par » de la fiche client ----------
+let parrainFormId = "";
+let parrainFormVerrou = false; // fiche ancienne : on ne peut plus ajouter de parrain
+
+function parrainFormInit(c) {
+  parrainFormId = c && c.parrainId ? String(c.parrainId) : "";
+  // une fiche déjà ancienne (plus de 30 jours) ou qui a déjà acheté plusieurs fois ne peut plus recevoir de parrain
+  parrainFormVerrou = !!(c && !c.parrainId &&
+    ((Date.now() - new Date(c.createdAt || 0).getTime()) > 30 * 86400000 || getClientStats(c).achats > 1));
+  const input = document.getElementById("client-form-parrain");
+  if (input) input.value = "";
+  parrainFormRendre();
+}
+
+function parrainFormRendre() {
+  const box = document.getElementById("client-form-parrain-choisi");
+  const input = document.getElementById("client-form-parrain");
+  const list = document.getElementById("client-form-parrain-list");
+  const aide = document.getElementById("client-form-parrain-aide");
+  if (!box || !input) return;
+  const p = parrainFormId ? (clients || []).find((c) => String(c.id) === parrainFormId) : null;
+  if (list) list.innerHTML = "";
+  if (parrainFormVerrou) {
+    box.innerHTML = `<span class="help-text">Fiche créée il y a plus de 30 jours : le parrainage se fait à l'inscription d'un nouveau client.</span>`;
+    box.classList.remove("hidden"); input.classList.add("hidden"); if (aide) aide.classList.add("hidden");
+    return;
+  }
+  if (aide) aide.classList.remove("hidden");
+  if (p || parrainFormId) {
+    box.innerHTML = `🤝 <strong>${proEscape(p ? p.name : "Parrain introuvable")}</strong>${p && p.phone ? " • " + proEscape(p.phone) : ""} <button type="button" class="secondary-btn small-btn" onclick="parrainFormChoisir('')">✕</button>`;
+    box.classList.remove("hidden"); input.classList.add("hidden");
+  } else {
+    box.classList.add("hidden"); input.classList.remove("hidden");
+  }
+}
+
+function parrainFormChercher() {
+  const input = document.getElementById("client-form-parrain");
+  const list = document.getElementById("client-form-parrain-list");
+  const q = input.value.trim();
+  if (q.length < 2) { list.innerHTML = ""; return; }
+  const qn = sansAccent(q), qTel = clientPhoneKey(q);
+  const res = (clients || []).filter((c) => String(c.id) !== String(clientEditId) &&
+    (sansAccent(c.name).includes(qn) || (qTel.length >= 3 && clientPhoneKey(c.phone).includes(qTel)))).slice(0, 6);
+  list.innerHTML = res.map((c) => `<button type="button" onclick="parrainFormChoisir('${proEscape(String(c.id))}')"><strong>${proEscape(c.name)}</strong> <small>${proEscape(c.phone || "")}</small></button>`).join("") ||
+    `<div class="help-text" style="padding:6px 8px;">Aucun client trouvé : le parrain doit déjà avoir un compte client.</div>`;
+}
+
+function parrainFormChoisir(id) {
+  parrainFormId = String(id || "");
+  const input = document.getElementById("client-form-parrain");
+  if (input) input.value = "";
+  parrainFormRendre();
+  if (!parrainFormId) setTimeout(() => input && input.focus(), 30);
+}
+
+function parrainFormErreur(phoneRaw) {
+  if (!parrainFormId) return "";
+  const p = (clients || []).find((c) => String(c.id) === parrainFormId);
+  if (!p) return "Parrain introuvable : choisis-le dans la liste.";
+  if (clientEditId !== null && String(p.id) === String(clientEditId)) return "Un client ne peut pas être son propre parrain.";
+  const k = clientPhoneKey(phoneRaw);
+  if (k.length >= 9 && clientPhoneKey(p.phone) === k) return "Le parrain a le même numéro que ce client : ce n'est pas une nouvelle personne.";
+  if (clientEditId !== null && String(p.parrainId) === String(clientEditId)) return `${p.name} est déjà le filleul de ce client : impossible.`;
+  return "";
+}
+
 function renderClientsTable() {
   renderBirthdaySection();
   renderRelances();
@@ -2729,6 +2871,14 @@ const RELANCE_CATS = {
   perdu: {
     help: "😢 Perdus : pas d'achat depuis plus de 4 mois. Un message avec une petite attention peut les faire revenir.",
     msg: "Bonjour {prenom} 👋\n\nÇa fait longtemps ! Toute l'équipe BSK pense à toi 💛\nPasse nous voir cette semaine : une petite surprise t'attend avec ton prochain achat 🎁\n\nÀ très vite !"
+  },
+  parrainInvite: {
+    help: "📣 Faire connaître le parrainage : clients qui ont acheté au moins 2 fois (ils aiment la boutique, ce sont les meilleurs ambassadeurs). Ceux qui ont déjà reçu ce message passent en bas de la liste.",
+    msg: "Bonjour {prenom} 👋🏽\n\nMerci pour ta fidélité chez BSK 🧡\n\nNouveau : le PARRAINAGE 🤝\nRecommande BSK à une amie, une sœur, une collègue… Quand elle crée son compte client, elle donne ton nom ou ton numéro. Dès son premier achat, tu gagnes -50 % sur ton prochain achat 🎁\n\nEt il n'y a pas de limite : chaque personne que tu nous envoies te rapporte un nouveau bon de -50 % 😍\nLa réduction s'applique toute seule en caisse quand tu donnes ton numéro.\n\nÀ très vite chez BSK 💛"
+  },
+  parrainage: {
+    help: "🤝 Parrainage : un nouveau client donne le nom ou le numéro de la personne qui l'a envoyé (champ « Parrainé(e) par » de sa fiche). Dès que le filleul fait son 1er achat, le parrain gagne un bon de -50 % sur son prochain achat, appliqué tout seul en caisse (un bon par filleul). ✅ = le filleul a acheté, ⏳ = pas encore. Préviens le parrain avec 💬 WhatsApp.",
+    msg: "Bonjour {prenom} 🎉\n\nMerci d'avoir recommandé BSK à {filleul} 🧡\nPour te remercier, tu as gagné -50 % sur ton prochain achat 🎁 La réduction s'applique toute seule en caisse quand tu donnes ton numéro.\n\nEt continue : chaque personne que tu nous envoies te rapporte un nouveau bon de -50 % 😉\n\nÀ très vite chez BSK !"
   },
   completer: {
     help: "Fiches incomplètes : nom manquant, date de naissance manquante (pas de -30 % d'anniversaire sans elle), numéro invalide ou doublon (même numéro sur 2 fiches). Complète-les avec ✏️ ou demande l'info par WhatsApp.",
@@ -2892,7 +3042,15 @@ function computeRelanceLists() {
   });
   const completer = all.filter((x) => x.manques.length)
     .sort((a, b) => (b.manques.includes("doublon") - a.manques.includes("doublon")) || parTotal(a, b));
-  return { vip, dormant, nouveau, jamais, satisfaction, palier50, palier90, anniversaire, tous, all, champion, fidele, risque, perdu, rythme, completer };
+  // ✅ 08/12 : parrainage (parrains avec au moins un filleul ; bons à utiliser en haut)
+  all.forEach((x) => { x.parr = parrainageInfo(x.c.id); });
+  // clients d'au moins 2 achats à qui présenter le parrainage (pas encore prévenus d'abord)
+  all.forEach((x) => { x.inviteFaite = !!relances["parrinvit:" + x.c.id]; });
+  const parrainInvite = all.filter((x) => x.st.achats >= 2)
+    .sort((a, b) => (a.inviteFaite - b.inviteFaite) || parTotal(a, b));
+  const parrainage = all.filter((x) => x.parr.filleuls.length)
+    .sort((a, b) => b.parr.dispo - a.parr.dispo || b.parr.filleuls.length - a.parr.filleuls.length || parTotal(a, b));
+  return { vip, dormant, nouveau, jamais, satisfaction, palier50, palier90, anniversaire, tous, all, champion, fidele, risque, perdu, rythme, completer, parrainage, parrainInvite };
 }
 
 function renderRelances() {
@@ -2921,6 +3079,8 @@ function renderRelances() {
         <span class="seg-l">${l}</span><span class="seg-n">${fmt(L[k].length)}</span><span class="seg-s">${fmt(ca(L[k]))} F dépensés</span></button>`).join("") +
       `<button type="button" class="seg-card seg-rythme ${relanceCat === "rythme" ? "active" : ""}" onclick="setRelanceCat('rythme')">
         <span class="seg-l">📅 À recontacter cette semaine</span><span class="seg-n">${fmt(L.rythme.length)}</span><span class="seg-s">selon leur rythme d'achat</span></button>
+      <button type="button" class="seg-card seg-parrainage ${relanceCat === "parrainage" ? "active" : ""}" onclick="setRelanceCat('parrainage')">
+        <span class="seg-l">🤝 Parrainage</span><span class="seg-n">${fmt(L.parrainage.length)}</span><span class="seg-s">parrain(s) • ${fmt(L.parrainage.reduce((t, x) => t + x.parr.dispo, 0))} bon(s) -${PARRAINAGE_TAUX} % à utiliser</span></button>
       <button type="button" class="seg-card seg-completer ${relanceCat === "completer" ? "active" : ""}" onclick="setRelanceCat('completer')">
         <span class="seg-l">🧹 Base complète à</span><span class="seg-n">${Math.round((complets / nb) * 100)} %</span><span class="seg-s">${fmt(L.completer.length)} fiche(s) à compléter</span></button>`;
   }
@@ -2953,19 +3113,24 @@ function renderRelances() {
     const sat = relanceCat === "satisfaction";
     const palier = relanceCat === "palier50" || relanceCat === "palier90";
     const anniv = relanceCat === "anniversaire";
-    const relance = sat
+    const invite = relanceCat === "parrainInvite";
+    const relance = invite ? (x.inviteFaite ? `<small class="text-pos">✅ parrainage présenté</small><br>` : "")
+      : sat
       ? (x.enqueteFaite ? `<small class="text-pos">✅ enquête envoyée</small><br>` : "")
       : palier ? (x.palierFait[relanceCat] ? `<small class="text-pos">✅ message envoyé</small><br>` : "")
       : anniv ? (x.annivFait ? `<small class="text-pos">✅ souhaité</small><br>` : "")
       : x.relanceJours !== null
       ? `<small class="${x.relanceJours < 30 ? "text-pos" : "help-text"}">✅ relancé ${joursTexte(x.relanceJours)}</small><br>` : "";
     const wa = clientPhoneKey(c.phone).length >= 9;
-    const faite = sat ? x.enqueteFaite : palier ? x.palierFait[relanceCat] : anniv ? x.annivFait
+    const faite = invite ? x.inviteFaite : sat ? x.enqueteFaite : palier ? x.palierFait[relanceCat] : anniv ? x.annivFait
       : x.relanceJours !== null && x.relanceJours < (relanceCat === "rythme" ? 7 : 30);
     return `<tr class="${faite ? "relance-faite" : ""}">
       <td>${rang}</td>
       <td><strong>${proEscape(c.name)}</strong>${isClientBirthdaySoon(c) ? " 🎂" : ""} <span class="seg-badge seg-${x.seg.cle}" title="${proEscape(x.seg.aide)}">${x.seg.ico} ${x.seg.label}</span><br><small>${proEscape(c.phone || "pas de numéro")}</small>${sat && st.derniersProduits.length ? `<br><small class="help-text">🛍️ ${proEscape(st.derniersProduits.join(", "))}</small>` : ""}
         ${relanceCat === "completer" ? `<div class="manques">${x.manques.map((m) => `<span class="manque">${{ nom: "nom manquant", anniversaire: "pas de date de naissance", telephone: "numéro invalide", doublon: "doublon : " + x.doublons.map((d) => proEscape(d.c.name)).join(", ") }[m]}</span>`).join("")}</div>` : ""}
+        ${x.parr && x.parr.dispo > 0 ? ` <span class="badge pos" title="Bon de parrainage à utiliser">🤝 -${PARRAINAGE_TAUX} %${x.parr.dispo > 1 ? " ×" + x.parr.dispo : ""}</span>` : ""}
+        ${relanceCat === "parrainage" ? `<br><small>🤝 ${x.parr.filleuls.length} filleul(s) : ${x.parr.filleuls.map((f) => proEscape(f.name) + (f.aAchete ? " ✅" : " ⏳")).join(", ")}</small><br><small class="help-text">${x.parr.gagnes} bon(s) gagné(s) • ${x.parr.utilises} utilisé(s)${x.parr.attente ? ` • ${x.parr.attente} en attente du 1er achat du filleul` : ""}</small>` : ""}
+        ${x.c.parrainId && relanceCat !== "parrainage" ? `<br><small class="help-text">🤝 parrainé(e) par ${proEscape((clients.find((p) => String(p.id) === String(x.c.parrainId)) || {}).name || "?")}</small>` : ""}
         ${x.rythme && (relanceCat === "rythme" || relanceCat === "risque") ? `<br><small class="help-text">🔁 achète tous les ~${x.rythme.intervalle} j${st.produitFavori ? " • souvent " + proEscape(st.produitFavori) : ""}</small>` : ""}</td>
       <td>${st.adresse ? proEscape(st.adresse) : "—"}</td>
       <td>${st.achats}${st.livraisons ? ` <small class="help-text">(${st.livraisons} livr.)</small>` : ""}</td>
@@ -2991,6 +3156,7 @@ function relancerClient(clientId) {
   const msg = (getRelanceMessage(relanceCat).trim() + "\n\n" + RAPPEL_COMPTE_CLIENT)
     .replace(/\{prenom\}/g, prenom)
     .replace(/\{produit\}/g, st.produitFavori || "parfum")
+    .replace(/\{filleul\}/g, (() => { const f = parrainageInfo(c.id).filleuls.filter((y) => y.aAchete).pop() || parrainageInfo(c.id).filleuls.slice(-1)[0]; return f ? String(f.name).trim().split(/\s+/)[0] : "ton amie"; })())
     .replace(/\{total\}/g, fmt(st.total) + " FCFA")
     .replace(/\{reste\}/g, fmt(Math.max(0, FIDELITE_OBJECTIF - st.total)) + " FCFA")
     .replace(/[ \t]+,/g, ",")           // prénom vide : « Bonjour  , » → « Bonjour, »
@@ -3001,6 +3167,7 @@ function relancerClient(clientId) {
   const e = [{ cle: String(c.id), at, cat: relanceCat }];
   if (relanceCat === "satisfaction") e.push({ cle: "sat:" + String(c.id), at, cat: relanceCat });
   if (["palier50", "palier90", "anniversaire"].includes(relanceCat)) e.push({ cle: relanceCat + ":" + String(c.id), at, cat: relanceCat });
+  if (relanceCat === "parrainInvite") e.push({ cle: "parrinvit:" + String(c.id), at, cat: relanceCat }); // envoyé une seule fois
   noterRelances(e); // ✅ visible sur tous les appareils
   renderRelances();
 }
@@ -6370,6 +6537,7 @@ function openEditClientModal(id) {
   const b = parseClientBirthdate(c);
   $("client-form-birthdate").value = b ? toLocalDateStr(b) : "";
   $("client-form-error").classList.add("hidden");
+  parrainFormInit(c);
   checkClientFormDuplicate();
   $("client-form-modal").classList.remove("hidden");
   setTimeout(() => $(c.name ? "client-form-birthdate" : "client-form-name").focus(), 50);
@@ -6381,7 +6549,7 @@ async function enregistrerModifClient(name, phoneRaw, birthdate, showError) {
   if (clientFormDuplicate) return showError(`Ce numéro est déjà celui de ${clientFormDuplicate.name}. Utilise « 🔗 Fusionner » dans « Fiches à compléter ».`);
   const c = (clients || []).find((x) => String(x.id) === String(clientEditId));
   if (!c) return showError("Client introuvable.");
-  const maj = { id: c.id, name, phone: formatClientPhone(phoneRaw), birthdate: birthdate || "" };
+  const maj = { id: c.id, name, phone: formatClientPhone(phoneRaw), birthdate: birthdate || "", parrainId: parrainFormId || "" };
   const btn = document.querySelector("#client-form-modal button[type=submit]");
   if (btn) { btn.disabled = true; btn.textContent = "⏳…"; }
   try {
@@ -6390,6 +6558,7 @@ async function enregistrerModifClient(name, phoneRaw, birthdate, showError) {
     Object.assign(c, maj);
     saveClients(clients);
     clientIndexCache = { key: null };
+    parrainageCache = { key: null };
     closeClientFormModal();
     renderClientsTable();
   } catch (e) {

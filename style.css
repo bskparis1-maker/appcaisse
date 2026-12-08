@@ -1675,3 +1675,8 @@ button.b2b-chip { cursor: pointer; margin: 2px; }
 .b2b-format-choix button { flex: 1; padding: 14px 8px; font-size: 15px; line-height: 1.5; }
 .b2b-a4-content { max-width: 900px; width: 96vw; height: 94vh; display: flex; flex-direction: column; }
 .b2b-a4-frame { flex: 1; width: 100%; border: 1px solid #d1d5db; border-radius: 8px; background: #e5e7eb; }
+
+/* ================== 🤝 PARRAINAGE (08/12) ================== */
+.parrain-list button { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 6px 8px; margin-top: 3px; cursor: pointer; }
+.parrain-list button:hover { background: #fff7ed; }
+.seg-parrainage { border-color: #fdba74; }
