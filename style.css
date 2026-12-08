@@ -1669,3 +1669,9 @@ button.b2b-chip { cursor: pointer; margin: 2px; }
 .zk-reglages label { display: block; margin-top: 8px; }
 .link-btn { background: none; border: none; cursor: pointer; font-size: 16px; padding: 2px 4px; color: #b91c1c; }
 @media (max-width: 700px) { .zk-colonnes { grid-template-columns: 1fr; } .zk-table input[type=number] { width: 95px; } }
+
+/* ================== 📄 B2B : documents A4 (08/12) ================== */
+.b2b-format-choix { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+.b2b-format-choix button { flex: 1; padding: 14px 8px; font-size: 15px; line-height: 1.5; }
+.b2b-a4-content { max-width: 900px; width: 96vw; height: 94vh; display: flex; flex-direction: column; }
+.b2b-a4-frame { flex: 1; width: 100%; border: 1px solid #d1d5db; border-radius: 8px; background: #e5e7eb; }

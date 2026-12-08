@@ -455,7 +455,7 @@ async function b2bEnregistrerDepot() {
     b2bBougerStock(lignes, -1, `Dépôt-vente ${c["Établissement"]} (${id})`);
     document.getElementById("b2b-dep-form").classList.add("hidden");
     b2bRendre();
-    if (confirm("✅ Dépôt enregistré.\n\nGénérer le bon de dépôt ?")) b2bTicketDepot(id);
+    b2bChoisirFormat("depot", id);
   } catch (e) { alert("⚠️ " + e.message); }
 }
 
@@ -494,7 +494,8 @@ function b2bRendreDepots() {
           <button class="secondary-btn" onclick="b2b.pointDepot=null;b2bRendreDepots()">Annuler</button>
         </div>`
         : `<div class="liv-actions">${d["Statut"] !== "Clôturé" ? `<button class="primary-btn small-btn" onclick="b2bOuvrirPoint(${id})">🧮 Faire le point (vendus / invendus)</button>` : ""}
-             <button class="secondary-btn small-btn" onclick="b2bTicketDepot(${id})">🧾 Bon de dépôt</button></div>`}
+             <button class="secondary-btn small-btn" onclick="b2bTicketDepot(${id})">🧾 Bon (ticket)</button>
+             <button class="secondary-btn small-btn" onclick="b2bA4Depot(${id})">📄 Bon A4 (PDF)</button></div>`}
     </div>`;
   }).join("");
   if (b2b.pointDepot) { b2bRemplirModes("pt-mode"); b2bCalculerPoint(); }
@@ -558,8 +559,8 @@ async function b2bValiderPoint(id) {
     b2bRendre();
     refreshProIfVisible();
     const venteDuPoint = save.find((x) => x.feuille === "B2B_Ventes");
-    if (venteDuPoint && confirm("✅ Point enregistré.\n\nGénérer la facture des produits vendus ?")) b2bTicketVente(venteDuPoint.obj.ID);
-    else if (!venteDuPoint && confirm("✅ Point enregistré.\n\nGénérer le bon de dépôt à jour ?")) b2bTicketDepot(d.ID);
+    if (venteDuPoint) b2bChoisirFormat("vente", venteDuPoint.obj.ID);
+    else b2bChoisirFormat("depot", d.ID);
   } catch (e) { alert("⚠️ " + e.message); }
 }
 
@@ -603,7 +604,7 @@ async function b2bEnregistrerCommande() {
     b2bBougerStock(lignes, -1, `Vente en gros ${c["Établissement"]} (${venteId})`);
     document.getElementById("b2b-cmd-form").classList.add("hidden");
     b2bRendre();
-    if (confirm("✅ Commande enregistrée.\n\nGénérer la facture ?")) b2bTicketVente(venteId);
+    b2bChoisirFormat("vente", venteId);
   } catch (e) { alert("⚠️ " + e.message); }
 }
 
@@ -620,6 +621,7 @@ function b2bRendreCommandes() {
       <td>${fmt(v["Payé"])} FCFA</td>
       <td class="${b2bNum(v["Reste"]) > 0 ? "text-neg" : "text-pos"}">${b2bNum(v["Reste"]) > 0 ? fmt(v["Reste"]) + " FCFA" : "✅ Payé"}</td>
       <td><button class="small-btn" onclick="b2bTicketVente(${b2bJs(v.ID)})">🧾 Ticket</button>
+        <button class="small-btn" onclick="b2bA4Vente(${b2bJs(v.ID)})">📄 A4</button>
         ${b2bNum(v["Reste"]) > 0 ? `<button class="small-btn" onclick="b2bOuvrirPaiement({venteId:${b2bJs(v.ID)}})">💵 Encaisser</button>` : ""}</td>
     </tr>`).join("") : `<tr><td colspan="7">Aucune vente B2B.</td></tr>`;
 }
@@ -1373,11 +1375,11 @@ function b2bVoirFiche(id) {
   const top = [...prod.values()].sort((a, b) => b.qte - a.qte).slice(0, 5);
   // historique
   const evts = [
-    ...ventes.map((v) => ({ d: v["Date"], ico: v["Type"] === "Dépôt-vente" ? "🧮" : "🧾", txt: `${v["Type"] === "Dépôt-vente" ? "Point de dépôt facturé" : "Commande"} : ${fmt(v["Total"])} F${b2bNum(v["Reste"]) > 0 ? ` <span class="text-neg">(reste ${fmt(v["Reste"])} F)</span>` : " ✅"}`, det: b2bProduits(v).map((l) => `${l.qte} × ${esc(l.nom)}`).join(", "), btn: `<button class="secondary-btn small-btn" onclick="b2bTicketVente(${b2bJs(v.ID)})">🧾</button>` })),
+    ...ventes.map((v) => ({ d: v["Date"], ico: v["Type"] === "Dépôt-vente" ? "🧮" : "🧾", txt: `${v["Type"] === "Dépôt-vente" ? "Point de dépôt facturé" : "Commande"} : ${fmt(v["Total"])} F${b2bNum(v["Reste"]) > 0 ? ` <span class="text-neg">(reste ${fmt(v["Reste"])} F)</span>` : " ✅"}`, det: b2bProduits(v).map((l) => `${l.qte} × ${esc(l.nom)}`).join(", "), btn: `<button class="secondary-btn small-btn" title="Ticket" onclick="b2bTicketVente(${b2bJs(v.ID)})">🧾</button> <button class="secondary-btn small-btn" title="PDF A4" onclick="b2bA4Vente(${b2bJs(v.ID)})">📄</button>` })),
     ...depots.map((d) => {
       const tot = b2bProduits(d).reduce((t, l) => t + b2bNum(l.qte), 0);
       const reste = b2bProduits(d).reduce((t, l) => t + b2bNum(l.qte) - b2bNum(l.vendus) - b2bNum(l.retournes), 0);
-      return { d: d["Date"], ico: "📦", txt: `Dépôt de ${tot} pièce(s)${d["Statut"] === "Clôturé" ? " (clôturé)" : reste > 0 ? ` – encore ${reste} chez ${rev ? "lui/elle" : "eux"}` : ""}`, det: b2bProduits(d).map((l) => `${l.qte} × ${esc(l.nom)}`).join(", "), btn: `<button class="secondary-btn small-btn" onclick="b2bTicketDepot(${b2bJs(d.ID)})">🧾</button>` };
+      return { d: d["Date"], ico: "📦", txt: `Dépôt de ${tot} pièce(s)${d["Statut"] === "Clôturé" ? " (clôturé)" : reste > 0 ? ` – encore ${reste} chez ${rev ? "lui/elle" : "eux"}` : ""}`, det: b2bProduits(d).map((l) => `${l.qte} × ${esc(l.nom)}`).join(", "), btn: `<button class="secondary-btn small-btn" title="Ticket" onclick="b2bTicketDepot(${b2bJs(d.ID)})">🧾</button> <button class="secondary-btn small-btn" title="PDF A4" onclick="b2bA4Depot(${b2bJs(d.ID)})">📄</button>` };
     }),
     ...pays.map((p) => ({ d: p["Date"], ico: "💵", txt: `Paiement de ${fmt(p["Montant"])} F (${esc(b2bModeLabel(p["Mode"]))})`, det: esc(p["Note"] || ""), btn: "" }))
   ].sort((a, b) => String(b.d).localeCompare(String(a.d)));
@@ -1472,4 +1474,252 @@ function b2bRelancesHtml() {
   if (!L.length) return "";
   return `<div class="b2b-relances">📅 <strong>${L.length} relance(s) à faire</strong> :
     ${L.map(({ c, r }) => `<button type="button" class="b2b-chip ${r.cls}" onclick="b2bVoirFiche(${b2bJs(c.ID)})">${b2bType(c) === "Revendeur" ? "🧑‍💼" : "🏪"} ${proEscape(c["Établissement"])}${r.diff < 0 ? " (" + -r.diff + " j de retard)" : ""}</button>`).join(" ")}</div>`;
+}
+
+// =====================================================================
+// 📄 DOCUMENTS A4 EN PDF (08/12) : facture et bon de dépôt-vente
+// Au choix avec le ticket 80 mm. Le PDF se télécharge, se partage (WhatsApp…) ou s'imprime.
+// =====================================================================
+const B2B_HTML2PDF = "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";
+
+// petite fenêtre « Ticket ou A4 ? » (après un enregistrement)
+function b2bChoisirFormat(type, id) {
+  document.getElementById("b2b-format-modal")?.remove();
+  const quoi = type === "depot" ? "le bon de dépôt" : "la facture";
+  const m = document.createElement("div");
+  m.id = "b2b-format-modal";
+  m.className = "modal";
+  m.innerHTML = `<div class="modal-content" style="max-width:380px;text-align:center;">
+      <h3>Générer ${quoi}</h3>
+      <div class="b2b-format-choix">
+        <button type="button" class="secondary-btn" data-f="ticket">🧾<br>Ticket 80 mm</button>
+        <button type="button" class="primary-btn" data-f="a4">📄<br>PDF A4</button>
+      </div>
+      <button type="button" class="link-btn" style="color:#555;margin-top:10px;" data-f="non">Plus tard</button>
+    </div>`;
+  document.body.appendChild(m);
+  m.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => {
+    m.remove();
+    const f = b.dataset.f;
+    if (f === "ticket") (type === "depot" ? b2bTicketDepot : b2bTicketVente)(id);
+    if (f === "a4") (type === "depot" ? b2bA4Depot : b2bA4Vente)(id);
+  });
+}
+
+function b2bA4Page(o) {
+  const esc = (v) => proEscape(v == null ? "" : v);
+  const d = new Date(o.date || Date.now());
+  const dateStr = isNaN(d.getTime()) ? "" : d.toLocaleDateString("fr-FR", { day: "2-digit", month: "long", year: "numeric" });
+  const logo = new URL("logo.png", window.location.href).href;
+  const client = (o.client || []).filter(([, v]) => v != null && String(v).trim() !== "")
+    .map(([l, v]) => `<div><span class="lbl">${esc(l)}</span> ${esc(v)}</div>`).join("");
+  const th = o.colonnes.map((c) => `<th class="${c.num ? "num" : ""}">${esc(c.titre)}</th>`).join("");
+  const tr = o.lignes.map((l) => `<tr>${o.colonnes.map((c, i) => `<td class="${c.num ? "num" : ""}">${l[i]}</td>`).join("")}</tr>`).join("");
+  const totaux = (o.totaux || []).map(([l, v, cls]) => `<tr class="${cls || ""}"><td>${esc(l)}</td><td class="num">${v}</td></tr>`).join("");
+  return `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>${esc(o.titre)} ${esc(o.numero)} - BSK</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e5e7eb; font-family: Helvetica, Arial, sans-serif; color: #1f2937; font-size: 11.5pt; }
+  .page { width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff; padding: 16mm 16mm 14mm; position: relative; }
+  .entete { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #111; padding-bottom: 10px; }
+  .marque { display: flex; gap: 12px; align-items: center; }
+  .marque img { width: 62px; height: 62px; border-radius: 12px; object-fit: cover; }
+  .marque .nom { font-size: 24pt; font-weight: 800; letter-spacing: 4px; }
+  .marque .coord { font-size: 9.5pt; color: #4b5563; line-height: 1.45; }
+  .doc { text-align: right; }
+  .doc .titre { font-size: 17pt; font-weight: 800; letter-spacing: 1px; }
+  .doc .num { font-size: 10.5pt; color: #374151; margin-top: 4px; line-height: 1.5; }
+  .blocs { display: flex; gap: 14px; margin: 18px 0 14px; }
+  .bloc { flex: 1; border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; font-size: 10.5pt; line-height: 1.55; }
+  .bloc h4 { margin: 0 0 4px; font-size: 9pt; text-transform: uppercase; letter-spacing: 1px; color: #6b7280; }
+  .lbl { color: #6b7280; }
+  table.lignes { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  table.lignes th { background: #111; color: #fff; font-size: 9.5pt; text-align: left; padding: 7px 8px; }
+  table.lignes td { padding: 7px 8px; border-bottom: 1px solid #e5e7eb; font-size: 10.5pt; }
+  table.lignes tr:nth-child(even) td { background: #f9fafb; }
+  .num, table.lignes th.num { text-align: right; white-space: nowrap; }
+  .bas { display: flex; justify-content: space-between; gap: 18px; margin-top: 14px; align-items: flex-start; }
+  .bas .gauche { flex: 1; font-size: 10pt; }
+  table.totaux { width: 46%; border-collapse: collapse; }
+  table.totaux td { padding: 6px 8px; font-size: 10.5pt; border-bottom: 1px solid #e5e7eb; }
+  table.totaux tr.fort td { font-weight: 800; font-size: 12.5pt; border-top: 2px solid #111; border-bottom: none; }
+  table.totaux tr.reste td { font-weight: 800; color: #b91c1c; font-size: 12pt; }
+  table.totaux tr.ok td { font-weight: 800; color: #047857; }
+  .encadre { margin-top: 14px; border: 2px solid #111; border-radius: 8px; padding: 10px 12px; text-align: center; font-weight: 800; font-size: 12.5pt; }
+  .note { font-size: 9.5pt; color: #4b5563; margin-top: 10px; line-height: 1.5; }
+  .paiements { margin-top: 4px; }
+  .paiements div { display: flex; justify-content: space-between; border-bottom: 1px dotted #d1d5db; padding: 3px 0; }
+  .signatures { display: flex; justify-content: space-between; margin-top: 34px; }
+  .signatures div { width: 44%; border-top: 1px solid #111; padding-top: 6px; text-align: center; font-size: 10pt; height: 70px; }
+  .pied { position: absolute; left: 16mm; right: 16mm; bottom: 10mm; text-align: center; font-size: 8.5pt; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 6px; }
+  @media print { body { background: #fff; } .page { margin: 0; } }
+</style></head><body><div class="page" id="page">
+  <div class="entete">
+    <div class="marque"><img src="${logo}" alt="" crossorigin="anonymous">
+      <div><div class="nom">${BOUTIQUE.nom}</div>
+        <div class="coord">${esc(BOUTIQUE.adresse)}<br>Tél. / WhatsApp : ${esc(BOUTIQUE.telephone)}<br>${esc(BOUTIQUE.site)}</div></div></div>
+    <div class="doc"><div class="titre">${esc(o.titre)}</div>
+      <div class="num">N° <strong>${esc(o.numero)}</strong><br>Date : ${esc(dateStr)}${o.sousTitre ? `<br>${esc(o.sousTitre)}` : ""}</div></div>
+  </div>
+  <div class="blocs">
+    <div class="bloc"><h4>${esc(o.clientTitre || "Client")}</h4>${client}</div>
+    ${o.blocDroit ? `<div class="bloc"><h4>${esc(o.blocDroit.titre)}</h4>${o.blocDroit.html}</div>` : ""}
+  </div>
+  <table class="lignes"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table>
+  <div class="bas"><div class="gauche">${o.gauche || ""}</div><table class="totaux">${totaux}</table></div>
+  ${o.encadre ? `<div class="encadre">${o.encadre}</div>` : ""}
+  ${o.note ? `<div class="note">${o.note}</div>` : ""}
+  <div class="signatures"><div>${esc(o.signeGauche || "Le client")}<br><small>(signature)</small></div><div>${BOUTIQUE.nom}<br><small>(signature et cachet)</small></div></div>
+  <div class="pied">${BOUTIQUE.nom} • ${esc(BOUTIQUE.adresse)} • ${esc(BOUTIQUE.telephone)} • ${esc(BOUTIQUE.site)} — Merci pour votre confiance</div>
+</div></body></html>`;
+}
+
+function b2bA4Vente(venteId) {
+  const v = b2b.data.B2B_Ventes.find((x) => String(x.ID) === String(venteId));
+  if (!v) return;
+  const c = b2bClient(v["Client ID"]) || {};
+  const pays = b2b.data.B2B_Paiements.filter((p) => String(p["Vente ID"]) === String(v.ID))
+    .sort((a, b) => String(a["Date"]).localeCompare(String(b["Date"])));
+  const reste = b2bNum(v["Reste"]);
+  const lignes = b2bProduits(v);
+  const nb = lignes.reduce((s, l) => s + b2bNum(l.qte), 0);
+  const html = b2bA4Page({
+    titre: "FACTURE",
+    sousTitre: v["Type"] === "Commande" ? "Vente en gros" : "Dépôt-vente : produits vendus",
+    numero: v.ID,
+    date: v["Date"],
+    client: [["", c["Établissement"] || v["Établissement"]], ["Responsable :", c["Responsable"]], ["Tél. :", c["Téléphone"]], ["Adresse :", [c["Quartier"], c["Adresse"]].filter(Boolean).join(" – ")]],
+    blocDroit: { titre: "Règlement", html: pays.length
+      ? `<div class="paiements">${pays.map((p) => `<div><span>${b2bDateFr(p["Date"])} • ${proEscape(b2bModeLabel(p["Mode"]))}</span><strong>${fmt(p["Montant"])} F</strong></div>`).join("")}</div>`
+      : `<span class="lbl">Aucun paiement reçu pour l'instant.</span>` },
+    colonnes: [{ titre: "Désignation" }, { titre: "Qté", num: 1 }, { titre: "Prix unitaire", num: 1 }, { titre: "Montant", num: 1 }],
+    lignes: lignes.map((l) => [proEscape(l.nom), fmt(b2bNum(l.qte)), fmt(b2bNum(l.prix)) + " F", fmt(b2bNum(l.qte) * b2bNum(l.prix)) + " F"]),
+    gauche: `<span class="lbl">${nb} article(s)</span>${v["Dépôt ID"] ? `<br><span class="lbl">Dépôt :</span> ${proEscape(v["Dépôt ID"])}` : ""}${v["Note"] ? `<br><span class="lbl">Note :</span> ${proEscape(v["Note"])}` : ""}`,
+    totaux: [["Total", fmt(v["Total"]) + " FCFA", "fort"], ["Déjà payé", fmt(v["Payé"]) + " FCFA"],
+      reste > 0 ? ["Reste à payer", fmt(reste) + " FCFA", "reste"] : ["Facture réglée", "✓", "ok"]],
+    note: "Prix professionnels BSK. Paiement en espèces, Wave ou Orange Money.",
+    signeGauche: "L'établissement"
+  });
+  b2bA4Ouvrir(html, `Facture-BSK-${v.ID}-${proKey(c["Établissement"] || v["Établissement"] || "").replace(/[^a-z0-9]+/g, "-")}.pdf`);
+}
+
+function b2bA4Depot(depotId) {
+  const d = b2b.data.B2B_Depots.find((x) => String(x.ID) === String(depotId));
+  if (!d) return;
+  const c = b2bClient(d["Client ID"]) || {};
+  const lignes = b2bProduits(d);
+  const S = (f) => lignes.reduce((s, l) => s + f(l), 0);
+  const reste = (l) => b2bNum(l.qte) - b2bNum(l.vendus) - b2bNum(l.retournes);
+  const valeur = S((l) => b2bNum(l.qte) * b2bNum(l.prix));
+  const valeurVendue = S((l) => b2bNum(l.vendus) * b2bNum(l.prix));
+  const valeurRestante = S((l) => reste(l) * b2bNum(l.prix));
+  const html = b2bA4Page({
+    titre: "BON DE DÉPÔT-VENTE",
+    sousTitre: `Statut : ${d["Statut"] || "En cours"}`,
+    numero: d.ID,
+    date: d["Date"],
+    clientTitre: "Dépositaire",
+    client: [["", c["Établissement"] || d["Établissement"]], ["Responsable :", c["Responsable"]], ["Tél. :", c["Téléphone"]], ["Adresse :", [c["Quartier"], c["Adresse"]].filter(Boolean).join(" – ")]],
+    blocDroit: { titre: "Situation au " + new Date().toLocaleDateString("fr-FR"), html:
+      `<div><span class="lbl">Déposé :</span> ${S((l) => b2bNum(l.qte))} pièce(s)</div>
+       <div><span class="lbl">Vendu :</span> ${S((l) => b2bNum(l.vendus))} pièce(s)</div>
+       <div><span class="lbl">Rendu :</span> ${S((l) => b2bNum(l.retournes))} pièce(s)</div>
+       <div><strong>Reste en dépôt : ${S(reste)} pièce(s)</strong></div>` },
+    colonnes: [{ titre: "Produit" }, { titre: "Prix pro", num: 1 }, { titre: "Déposé", num: 1 }, { titre: "Vendu", num: 1 }, { titre: "Rendu", num: 1 }, { titre: "Reste", num: 1 }, { titre: "Valeur du reste", num: 1 }],
+    lignes: lignes.map((l) => [proEscape(l.nom), fmt(b2bNum(l.prix)) + " F", b2bNum(l.qte), b2bNum(l.vendus), b2bNum(l.retournes), `<strong>${reste(l)}</strong>`, fmt(reste(l) * b2bNum(l.prix)) + " F"]),
+    gauche: d["Note"] ? `<span class="lbl">Note :</span> ${proEscape(d["Note"])}` : "",
+    totaux: [["Valeur déposée", fmt(valeur) + " FCFA"], ["Valeur vendue", fmt(valeurVendue) + " FCFA"], ["Valeur restant en dépôt", fmt(valeurRestante) + " FCFA", "fort"]],
+    encadre: `RESTENT EN DÉPÔT : ${S(reste)} pièce(s) — ${fmt(valeurRestante)} FCFA`,
+    note: "Les produits restent la propriété de BSK jusqu'à leur paiement. Les produits vendus sont facturés lors de chaque point de dépôt ; les invendus sont repris par BSK. Le dépositaire est responsable des produits confiés (perte, casse, vol).",
+    signeGauche: "Le dépositaire"
+  });
+  b2bA4Ouvrir(html, `Depot-BSK-${d.ID}-${proKey(c["Établissement"] || d["Établissement"] || "").replace(/[^a-z0-9]+/g, "-")}.pdf`);
+}
+
+// aperçu dans l'app + boutons Télécharger / Partager / Imprimer
+function b2bA4Ouvrir(html, nomFichier) {
+  document.getElementById("b2b-a4-overlay")?.remove();
+  const box = document.createElement("div");
+  box.id = "b2b-a4-overlay";
+  box.className = "modal";
+  const partage = !!(navigator.canShare && window.File);
+  box.innerHTML = `<div class="modal-content b2b-a4-content">
+      <div class="ticket-overlay-actions">
+        <button class="primary-btn" type="button" data-a="pdf">⬇️ Télécharger le PDF</button>
+        ${partage ? `<button class="secondary-btn" type="button" data-a="share">📤 Partager (WhatsApp…)</button>` : ""}
+        <button class="secondary-btn" type="button" data-a="print">🖨️ Imprimer</button>
+        <button class="secondary-btn" type="button" data-a="close">Fermer</button>
+      </div>
+      <p class="help-text b2b-a4-etat" style="margin:4px 0;"></p>
+      <iframe class="b2b-a4-frame" title="Document A4"></iframe>
+    </div>`;
+  document.body.appendChild(box);
+  const frame = box.querySelector("iframe");
+  frame.srcdoc = html;
+  const etat = box.querySelector(".b2b-a4-etat");
+  const occupe = (on, txt) => { box.querySelectorAll("[data-a]").forEach((b) => { if (b.dataset.a !== "close") b.disabled = on; }); etat.textContent = txt || ""; };
+  box.querySelector('[data-a="close"]').onclick = () => box.remove();
+  box.querySelector('[data-a="print"]').onclick = () => { try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { const w = window.open("", "_blank"); if (w) { w.document.write(html); w.document.close(); setTimeout(() => w.print(), 400); } } };
+  box.querySelector('[data-a="pdf"]').onclick = async () => {
+    occupe(true, "⏳ Création du PDF…");
+    try { const blob = await b2bA4Blob(frame); b2bTelecharger(blob, nomFichier); occupe(false, "✅ PDF téléchargé : " + nomFichier); }
+    catch (e) { occupe(false, "⚠️ PDF impossible (" + e.message + "). Utilise 🖨️ Imprimer → « Enregistrer en PDF »."); }
+  };
+  const bShare = box.querySelector('[data-a="share"]');
+  if (bShare) bShare.onclick = async () => {
+    occupe(true, "⏳ Création du PDF…");
+    try {
+      const blob = await b2bA4Blob(frame);
+      const file = new File([blob], nomFichier, { type: "application/pdf" });
+      if (navigator.canShare({ files: [file] })) { occupe(false, ""); await navigator.share({ files: [file], title: nomFichier }); }
+      else { b2bTelecharger(blob, nomFichier); occupe(false, "Partage non disponible ici : PDF téléchargé."); }
+    } catch (e) { occupe(false, e.name === "AbortError" ? "" : "⚠️ " + e.message); }
+  };
+}
+
+// l'outil PDF est chargé DANS l'aperçu (iframe) : il garde ainsi la mise en page du document
+function b2bChargerHtml2pdf(win) {
+  if (win.html2pdf) return Promise.resolve(win.html2pdf);
+  return new Promise((ok, ko) => {
+    const s = win.document.createElement("script");
+    s.src = B2B_HTML2PDF;
+    s.onload = () => (win.html2pdf ? ok(win.html2pdf) : ko(new Error("outil PDF non chargé")));
+    s.onerror = () => ko(new Error("pas d'internet"));
+    win.document.head.appendChild(s);
+  });
+}
+
+async function b2bA4Blob(frame) {
+  const win = frame.contentWindow, doc = frame.contentDocument;
+  const h2p = await b2bChargerHtml2pdf(win);
+  await Promise.all([...doc.images].map((im) => im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })));
+  const page = doc.getElementById("page");
+  // la page est centrée dans l'aperçu : on la colle en haut à gauche le temps de la capture
+  const avant = [doc.body.style.cssText, page.style.cssText, frame.style.width];
+  frame.style.width = "794px"; // largeur exacte d'une page A4 : l'outil PDF ne décale plus le document
+  doc.body.style.cssText = "margin:0;background:#fff;";
+  page.style.cssText = "margin:0;width:794px;min-height:1118px;"; // 1 page A4 pile (sinon une 2e page blanche)
+  win.scrollTo(0, 0);
+  try {
+    return await h2p().set({
+      margin: 0,
+      image: { type: "jpeg", quality: 0.95 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", windowWidth: 794 },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+      pagebreak: { mode: ["css", "legacy"] }
+    }).from(page).outputPdf("blob");
+  } finally {
+    doc.body.style.cssText = avant[0];
+    page.style.cssText = avant[1];
+    frame.style.width = avant[2];
+  }
+}
+
+function b2bTelecharger(blob, nom) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = nom;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
