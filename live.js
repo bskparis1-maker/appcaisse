@@ -668,7 +668,7 @@ function liveWhatsappGagnant(id, index) {
   if (!g) return;
   const k = String(g.tel || "").replace(/\D/g, "");
   if (k.length < 9) return alert("Numéro du gagnant manquant.");
-  window.open(waUrl("221" + k.slice(-9), liveMessageGagnant(l, g)), "_blank");
+  window.open(waUrlClient("221" + k.slice(-9), liveMessageGagnant(l, g)), "_blank");
 }
 
 // =====================================================================

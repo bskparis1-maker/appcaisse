@@ -656,7 +656,7 @@ function livMessageLivreur(c) {
 }
 function livWhatsappClient(id) {
   const c = livParId(id);
-  window.open(waUrl(livWa(c["Téléphone"]), livMessageClient(c)), "_blank");
+  window.open(waUrlClient(livWa(c["Téléphone"]), livMessageClient(c)), "_blank");
 }
 function livEnvoyerLivreur(id) {
   const c = livParId(id);

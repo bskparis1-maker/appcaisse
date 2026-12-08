@@ -2900,6 +2900,13 @@ function waUrl(numero, texte) {
   const n = String(numero || "").replace(/\D/g, "");
   return `https://api.whatsapp.com/send?phone=${n}${texte ? "&text=" + encodeURIComponent(String(texte).normalize("NFC")) : ""}`;
 }
+// ✅ 08/12 : lien vers le site à la fin de CHAQUE message envoyé à un client (pas aux livreurs)
+const LIEN_SITE_MESSAGE = "🛍️ Découvre toute la boutique sur notre site : https://www.bskparfum.com";
+function avecLienSite(texte) {
+  const t = String(texte || "").trim();
+  return /bskparfum\.com/i.test(t) ? t : t + "\n\n" + LIEN_SITE_MESSAGE;
+}
+function waUrlClient(numero, texte) { return waUrl(numero, avecLienSite(texte)); }
 const RELANCE_SERVEUR_KEY = "bsk_relances_serveur";
 const RELANCE_ATTENTE_KEY = "bsk_relances_attente";
 function loadRelances() {
@@ -3162,7 +3169,7 @@ function relancerClient(clientId) {
     .replace(/[ \t]+,/g, ",")           // prénom vide : « Bonjour  , » → « Bonjour, »
     .replace(/[ \t]{2,}/g, " ");
   const k = clientPhoneKey(c.phone);
-  window.open(waUrl("221" + k, msg), "_blank");
+  window.open(waUrlClient("221" + k, msg), "_blank");
   const at = new Date().toISOString();
   const e = [{ cle: String(c.id), at, cat: relanceCat }];
   if (relanceCat === "satisfaction") e.push({ cle: "sat:" + String(c.id), at, cat: relanceCat });
@@ -3209,7 +3216,7 @@ function sendBirthdayMessage(clientId) {
 
   if (c.phone) {
     const phoneClean = "221" + clientPhoneKey(c.phone);
-    const url = waUrl(phoneClean, baseMessage);
+    const url = waUrlClient(phoneClean, baseMessage);
     window.open(url, "_blank");
     const at = new Date().toISOString();
     noterRelances([{ cle: "anniversaire:" + String(c.id), at, cat: "anniversaire" }, { cle: String(c.id), at, cat: "anniversaire" }]);
@@ -3377,7 +3384,7 @@ function clientEnvoyerReleve(clientId) {
     return `• ${new Date(s.date).toLocaleDateString("fr-FR")} : ${items || "achat"} = ${fmt(s.total)} F`;
   });
   const texte = `Bonjour ${c.name || ""} 👋\nVoici le détail de vos achats chez ${BOUTIQUE.nom} :\n\n${lignes.join("\n")}\n\nTotal : ${fmt(total)} F (${achats.length} achat${achats.length > 1 ? "s" : ""})\nMerci pour votre fidélité 🧡`;
-  window.open(waUrl("221" + clientPhoneKey(c.phone), texte), "_blank");
+  window.open(waUrlClient("221" + clientPhoneKey(c.phone), texte), "_blank");
 }
 
 function closeClientPopup() {
