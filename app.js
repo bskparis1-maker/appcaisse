@@ -656,6 +656,10 @@ function showView(viewName) {
     if (!applyViewLock("rh")) return;
     rh.charge = false; // recharge les données à chaque ouverture
     renderRhView();
+  } else if (viewName === "zakat") {
+    if (!applyViewLock("zakat")) return;
+    renderZakatView();
+    zakatCharger(); // recharge depuis Google Sheets à chaque ouverture
   } else if (viewName === "tombola") {
     if (!applyViewLock("tombola")) return;
     renderTombolaView();
@@ -5885,6 +5889,7 @@ const PRO_SOUS_ONGLETS = [
   { view: "stats", label: "📈 Statistiques" },
   { view: "tombola", label: "🎟️ Tombola" },
   { view: "rh", label: "📄 Documents & paie" },
+  { view: "zakat", label: "🕌 Zakat & Sadaqa" },
   { view: "dashboard", label: "📊 Tableau de bord" },
   { view: "produits", label: "📦 Produits" },
   { view: "bilan", label: "🩺 Bilan" },

@@ -1209,6 +1209,20 @@
     </section>
 
     <!-- ✅ 03/12 : tombola (Pro) -->
+    <section id="view-zakat" class="view hidden">
+      <h2>Zakat &amp; Sadaqa</h2>
+      <div id="lock-zakat" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour voir la Zakat et la Sadaqa.</p>
+        <form onsubmit="unlockView(event, 'zakat')">
+          <input type="password" id="lock-zakat-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-zakat-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="zakat-content" class="hidden"></div>
+    </section>
+
     <section id="view-tombola" class="view hidden">
       <h2>Tombola</h2>
       <div id="lock-tombola" class="pro-lock hidden">
@@ -1437,6 +1451,7 @@
   <script src="stats.js"></script>
   <script src="tombola.js"></script>
   <script src="rh.js"></script>
+  <script src="zakat.js"></script>
   <script src="pos80.js"></script>
 
 
