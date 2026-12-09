@@ -2983,6 +2983,11 @@ function resetRelanceMessage() {
 }
 
 function setRelanceCat(cat) {
+  // 🔒 09/12 : les catégories demandent le code (seule la liste « Tous » reste libre)
+  if (cat !== "tous" && typeof messagesDeverrouilles === "function" && !messagesDeverrouilles()) {
+    messagesDemanderCode().then((ok) => { if (ok) { relanceCat = cat; renderRelances(); } });
+    return;
+  }
   relanceCat = cat;
   renderRelances();
 }
@@ -3064,6 +3069,13 @@ function renderRelances() {
   if (typeof renderAgentJour === "function") renderAgentJour(); // 🤖 agent du jour (agent.js)
   const tbody = document.getElementById("relance-body");
   if (!tbody) return;
+  // 🔒 09/12 : sans le code, ni catégories, ni classements, ni messages : seulement la liste de tous les clients
+  const verrou = typeof messagesDeverrouilles === "function" && !messagesDeverrouilles();
+  if (verrou) relanceCat = "tous";
+  ["relance-kpis", "relance-segments", "relance-help"].forEach((id) => document.getElementById(id)?.classList.toggle("hidden", verrou));
+  document.querySelector(".relance-btn")?.parentElement.classList.toggle("hidden", verrou);
+  const titre = document.getElementById("relance-titre");
+  if (titre) titre.textContent = verrou ? "👥 Liste des clients" : "📊 Clients, classements & relances";
   const L = computeRelanceLists();
 
   // chiffres clés
@@ -3119,11 +3131,12 @@ function renderRelances() {
     tbody.innerHTML = `<tr><td colspan="7">${term ? "Aucun client trouvé." : "Personne dans cette liste pour le moment 👍"}</td></tr>`;
     return;
   }
+  if (verrou) list.sort((a, b) => String(a.c.name).localeCompare(String(b.c.name), "fr")); // pas de classement sans le code
   const max = relanceCat === "tous" ? 500 : 100;
   const msgOk = typeof messagesDeverrouilles !== "function" || messagesDeverrouilles(); // 🔒 09/12
   tbody.innerHTML = list.slice(0, max).map((x, i) => {
     const { c, st } = x;
-    const rang = (relanceCat === "vip" || relanceCat === "tous") && st.total > 0 ? (i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1) : i + 1;
+    const rang = !verrou && (relanceCat === "vip" || relanceCat === "tous") && st.total > 0 ? (i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1) : i + 1;
     const sat = relanceCat === "satisfaction";
     const palier = relanceCat === "palier50" || relanceCat === "palier90";
     const anniv = relanceCat === "anniversaire";
@@ -3140,7 +3153,7 @@ function renderRelances() {
       : x.relanceJours !== null && x.relanceJours < (relanceCat === "rythme" ? 7 : 30);
     return `<tr class="${faite ? "relance-faite" : ""}">
       <td>${rang}</td>
-      <td><strong>${proEscape(c.name)}</strong>${isClientBirthdaySoon(c) ? " 🎂" : ""}${estStop(x) ? ` <span class="badge neg" title="A demandé à ne plus recevoir de messages">🚫 STOP</span>` : ""} <span class="seg-badge seg-${x.seg.cle}" title="${proEscape(x.seg.aide)}">${x.seg.ico} ${x.seg.label}</span><br><small>${proEscape(c.phone || "pas de numéro")}</small>${sat && st.derniersProduits.length ? `<br><small class="help-text">🛍️ ${proEscape(st.derniersProduits.join(", "))}</small>` : ""}
+      <td><strong>${proEscape(c.name)}</strong>${isClientBirthdaySoon(c) ? " 🎂" : ""}${estStop(x) ? ` <span class="badge neg" title="A demandé à ne plus recevoir de messages">🚫 STOP</span>` : ""} ${verrou ? "" : `<span class="seg-badge seg-${x.seg.cle}" title="${proEscape(x.seg.aide)}">${x.seg.ico} ${x.seg.label}</span>`}<br><small>${proEscape(c.phone || "pas de numéro")}</small>${sat && st.derniersProduits.length ? `<br><small class="help-text">🛍️ ${proEscape(st.derniersProduits.join(", "))}</small>` : ""}
         ${relanceCat === "completer" ? `<div class="manques">${x.manques.map((m) => `<span class="manque">${{ nom: "nom manquant", anniversaire: "pas de date de naissance", telephone: "numéro invalide", doublon: "doublon : " + x.doublons.map((d) => proEscape(d.c.name)).join(", ") }[m]}</span>`).join("")}</div>` : ""}
         ${x.parr && x.parr.dispo > 0 ? ` <span class="badge pos" title="Bon de parrainage à utiliser">🤝 -${PARRAINAGE_TAUX} %${x.parr.dispo > 1 ? " ×" + x.parr.dispo : ""}</span>` : ""}
         ${relanceCat === "parrainage" ? `<br><small>🤝 ${x.parr.filleuls.length} filleul(s) : ${x.parr.filleuls.map((f) => proEscape(f.name) + (f.aAchete ? " ✅" : " ⏳")).join(", ")}</small><br><small class="help-text">${x.parr.gagnes} bon(s) gagné(s) • ${x.parr.utilises} utilisé(s)${x.parr.attente ? ` • ${x.parr.attente} en attente du 1er achat du filleul` : ""}</small>` : ""}
