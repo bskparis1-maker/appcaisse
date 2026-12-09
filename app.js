@@ -3061,6 +3061,7 @@ function computeRelanceLists() {
 }
 
 function renderRelances() {
+  if (typeof renderAgentJour === "function") renderAgentJour(); // 🤖 agent du jour (agent.js)
   const tbody = document.getElementById("relance-body");
   if (!tbody) return;
   const L = computeRelanceLists();
@@ -3101,11 +3102,16 @@ function renderRelances() {
   document.getElementById("relance-help").textContent = RELANCE_CATS[relanceCat].help;
   const ta = document.getElementById("relance-message");
   if (ta && document.activeElement !== ta) ta.value = getRelanceMessage(relanceCat);
+  const msgBloc = document.querySelector(".relance-msg");
+  if (msgBloc) msgBloc.classList.toggle("hidden", typeof messagesDeverrouilles === "function" && !messagesDeverrouilles());
 
   // recherche (nom, téléphone, quartier) appliquée à la liste affichée
   const term = (document.getElementById("client-search")?.value || "").trim().toLowerCase();
   const termTel = clientPhoneKey(term);
-  const list = L[relanceCat].filter((x) => !term ||
+  // ✅ 09/12 : les clients qui ont répondu STOP ne sont plus proposés dans les listes de relance
+  const relSt = loadRelances();
+  const estStop = (x) => (relSt["stop:" + x.c.id] || {}).cat === "stop";
+  const list = L[relanceCat].filter((x) => relanceCat === "tous" || relanceCat === "completer" || !estStop(x)).filter((x) => !term ||
     (x.c.name || "").toLowerCase().includes(term) ||
     (termTel.length >= 3 && clientPhoneKey(x.c.phone).includes(termTel)) ||
     (x.st.adresse || "").toLowerCase().includes(term));
@@ -3114,6 +3120,7 @@ function renderRelances() {
     return;
   }
   const max = relanceCat === "tous" ? 500 : 100;
+  const msgOk = typeof messagesDeverrouilles !== "function" || messagesDeverrouilles(); // 🔒 09/12
   tbody.innerHTML = list.slice(0, max).map((x, i) => {
     const { c, st } = x;
     const rang = (relanceCat === "vip" || relanceCat === "tous") && st.total > 0 ? (i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1) : i + 1;
@@ -3133,7 +3140,7 @@ function renderRelances() {
       : x.relanceJours !== null && x.relanceJours < (relanceCat === "rythme" ? 7 : 30);
     return `<tr class="${faite ? "relance-faite" : ""}">
       <td>${rang}</td>
-      <td><strong>${proEscape(c.name)}</strong>${isClientBirthdaySoon(c) ? " 🎂" : ""} <span class="seg-badge seg-${x.seg.cle}" title="${proEscape(x.seg.aide)}">${x.seg.ico} ${x.seg.label}</span><br><small>${proEscape(c.phone || "pas de numéro")}</small>${sat && st.derniersProduits.length ? `<br><small class="help-text">🛍️ ${proEscape(st.derniersProduits.join(", "))}</small>` : ""}
+      <td><strong>${proEscape(c.name)}</strong>${isClientBirthdaySoon(c) ? " 🎂" : ""}${estStop(x) ? ` <span class="badge neg" title="A demandé à ne plus recevoir de messages">🚫 STOP</span>` : ""} <span class="seg-badge seg-${x.seg.cle}" title="${proEscape(x.seg.aide)}">${x.seg.ico} ${x.seg.label}</span><br><small>${proEscape(c.phone || "pas de numéro")}</small>${sat && st.derniersProduits.length ? `<br><small class="help-text">🛍️ ${proEscape(st.derniersProduits.join(", "))}</small>` : ""}
         ${relanceCat === "completer" ? `<div class="manques">${x.manques.map((m) => `<span class="manque">${{ nom: "nom manquant", anniversaire: "pas de date de naissance", telephone: "numéro invalide", doublon: "doublon : " + x.doublons.map((d) => proEscape(d.c.name)).join(", ") }[m]}</span>`).join("")}</div>` : ""}
         ${x.parr && x.parr.dispo > 0 ? ` <span class="badge pos" title="Bon de parrainage à utiliser">🤝 -${PARRAINAGE_TAUX} %${x.parr.dispo > 1 ? " ×" + x.parr.dispo : ""}</span>` : ""}
         ${relanceCat === "parrainage" ? `<br><small>🤝 ${x.parr.filleuls.length} filleul(s) : ${x.parr.filleuls.map((f) => proEscape(f.name) + (f.aAchete ? " ✅" : " ⏳")).join(", ")}</small><br><small class="help-text">${x.parr.gagnes} bon(s) gagné(s) • ${x.parr.utilises} utilisé(s)${x.parr.attente ? ` • ${x.parr.attente} en attente du 1er achat du filleul` : ""}</small>` : ""}
@@ -3148,13 +3155,15 @@ function renderRelances() {
       <td>${relance}<button class="small-btn" onclick="openClientPopup('${c.id}')">📋 Détail des achats</button>
         <button class="small-btn" onclick="openEditClientModal('${c.id}')">✏️ Modifier</button>
         ${relanceCat === "completer" && x.doublons.length ? `<button class="small-btn" onclick="fusionnerClients('${c.id}')">🔗 Fusionner</button>` : ""}
-        ${wa ? `<button class="small-btn" onclick="relancerClient('${c.id}')">💬 WhatsApp</button>` : `<small class="help-text">pas de numéro</small>`}</td>
+        ${!wa ? `<small class="help-text">pas de numéro</small>` : msgOk ? `<button class="small-btn" onclick="relancerClient('${c.id}')">💬 WhatsApp</button>` : `<button class="small-btn" onclick="messagesDemanderCode()" title="Code demandé">🔒 WhatsApp</button>`}</td>
     </tr>`;
   }).join("") + (list.length > max ? `<tr><td colspan="7" class="help-text">… et ${list.length - max} autres : utilise la recherche.</td></tr>` : "");
 }
 
 // Ouvre WhatsApp avec le message de la liste et note la relance (date) sur cet appareil
 function relancerClient(clientId) {
+  if (typeof messagesDeverrouilles === "function" && !messagesDeverrouilles()) { messagesDemanderCode(); return; }
+  if (typeof messagesProlonger === "function") messagesProlonger();
   const c = (clients || []).find((x) => String(x.id) === String(clientId));
   if (!c) return;
   let prenom = String(c.name || "").trim().split(/\s+/)[0] || "";
@@ -3197,13 +3206,15 @@ function renderBirthdaySection() {
     div.innerHTML = `
       <strong>${c.name}</strong>${c.phone ? " (" + c.phone + ")" : ""}<br>
       Anniversaire : ${formatBirthdateShort(c.birthdate)}<br>
-      <button onclick="sendBirthdayMessage('${c.id}')">Envoyer un message</button>
+      <button onclick="sendBirthdayMessage('${c.id}')">${typeof messagesDeverrouilles === "function" && !messagesDeverrouilles() ? "🔒 " : ""}Envoyer un message</button>
     `;
     container.appendChild(div);
   });
 }
 
 function sendBirthdayMessage(clientId) {
+  if (typeof messagesDeverrouilles === "function" && !messagesDeverrouilles()) { messagesDemanderCode(); return; }
+  if (typeof messagesProlonger === "function") messagesProlonger();
   const c = (clients || []).find((cl) => String(cl.id) === String(clientId));
   if (!c) return alert("Client introuvable.");
 

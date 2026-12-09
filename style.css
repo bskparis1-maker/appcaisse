@@ -1680,3 +1680,39 @@ button.b2b-chip { cursor: pointer; margin: 2px; }
 .parrain-list button { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 6px 8px; margin-top: 3px; cursor: pointer; }
 .parrain-list button:hover { background: #fff7ed; }
 .seg-parrainage { border-color: #fdba74; }
+
+/* ================== 🤖 AGENT DU JOUR (09/12) ================== */
+.agent-jour { border: 2px solid #c4b5fd; background: #faf5ff; }
+.agent-tete h3 { margin: 0 0 6px; }
+.agent-progress { height: 10px; background: #e9d5ff; border-radius: 6px; overflow: hidden; }
+.agent-progress div { height: 100%; background: #7c3aed; transition: width .3s; }
+.agent-alerte { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.agent-grille { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 10px; }
+.agent-carte { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; }
+.agent-qui { font-size: 17px; margin-bottom: 4px; }
+.agent-carte textarea { width: 100%; margin: 8px 0; font-size: 14px; font-family: inherit; line-height: 1.4; box-sizing: border-box; }
+.agent-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.agent-actions .primary-btn:disabled { opacity: .55; cursor: wait; }
+.agent-pause { color: #7c3aed; }
+.agent-fini { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 14px; font-weight: 600; }
+.agent-liste { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; max-height: 420px; overflow: auto; font-size: 14px; }
+.agent-liste ol { margin: 6px 0 0; padding-left: 22px; }
+.agent-liste li { margin: 3px 0; }
+.agent-liste li.fait { color: #047857; }
+.agent-liste li.actuel { font-weight: 700; }
+.agent-nom { color: #111; font-size: 14px; padding: 0; text-align: left; }
+.agent-reglages, .agent-conseils { margin-top: 10px; }
+.agent-reglages summary, .agent-conseils summary { cursor: pointer; font-weight: 600; }
+.agent-reglages label { display: block; margin-top: 8px; font-size: 14px; }
+.agent-reglages input[type=text] { width: 100%; box-sizing: border-box; }
+.agent-deux { display: flex; flex-wrap: wrap; gap: 12px; }
+.agent-deux input { width: 90px; display: block; }
+.agent-stop { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #d1d5db; }
+.agent-stop input { width: 100%; max-width: 320px; display: block; margin-top: 4px; }
+.agent-stop-ligne { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid #f3f4f6; max-width: 480px; }
+.agent-conseils ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+@media (max-width: 700px) { .agent-grille { grid-template-columns: 1fr; } }
+
+/* 🔒 agent et messages verrouillés (09/12) */
+.agent-verrouille { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.agent-verrou-btn { float: right; font-size: 13px; }
