@@ -582,7 +582,11 @@ function tombolaInviter(cle) {
   if (!p) return;
   const num = tombolaWaNumero(p.tel);
   if (!num) return alert("Numéro de téléphone incomplet.");
-  window.open(`https://wa.me/${num}?text=${encodeURIComponent(tombolaInvitTexte(t, p))}`, "_blank");
+  const texte = tombolaInvitTexte(t, p);
+  // ✅ 12/12 : lien direct api.whatsapp.com (le lien court wa.me remplaçait certains émojis par des « ? »)
+  window.open(`https://api.whatsapp.com/send?phone=${num}&text=${encodeURIComponent(texte)}`, "_blank");
+  // copie de secours : si WhatsApp abîme encore le texte, il suffit de le coller
+  try { navigator.clipboard && navigator.clipboard.writeText(texte).catch(() => {}); } catch (e) {}
   const tout = tombolaLireJson(TOMBOLA_PREVENUS_KEY, {});
   tout[t.id] = tout[t.id] || {};
   tout[t.id][cle] = new Date().toISOString();
