@@ -17,6 +17,7 @@ const tomb = {
   serveur: "?", // ok | absent | offline
   enCours: {}, // idVente → promesse de numéros
   edition: null, // id de la tombola modifiée (null = nouvelle)
+  prevenir: false, // panneau « Inviter les participants » ouvert
   recherche: ""
 };
 
@@ -303,12 +304,14 @@ function renderTombolaView() {
         </div>
         <div class="cash-actions" style="margin-top:10px;">
           <button class="primary-btn" onclick="tombolaTirage()">🎲 Tirage au sort</button>
+          <button class="secondary-btn" onclick="tombolaPrevenirOuvrir()">📣 Inviter les participants au tirage</button>
           <button class="secondary-btn" onclick="tombolaDonnerManuel()">🎟️ Donner un ticket (sans vente en caisse)</button>
           <button class="secondary-btn" onclick="tombolaModifier('${esc(t.id)}')">✏️ Modifier</button>
           <button class="secondary-btn" onclick="tombolaTerminer('${esc(t.id)}')">⏹️ Terminer la tombola</button>
         </div>
         ${gagnants.length ? `<h4 style="margin:12px 0 4px;">🏆 Gagnants</h4><div class="table-wrapper"><table><tbody>${gagnants.map((g) => `<tr><td><strong>N° ${tombolaNum(g.numero)}</strong></td><td>${esc(g.client || "—")}</td><td>${esc(g.tel || "")}</td><td>${esc(g.lot || "")}</td><td><small>${esc(new Date(g.date).toLocaleString("fr-FR"))}</small></td></tr>`).join("")}</tbody></table></div>` : ""}
       </div>
+      ${tomb.prevenir ? tombolaPrevenirHtml(t) : ""}
       ${attente.length ? `<div class="payment-section" style="margin-top:12px;border-color:#f59e0b;">
         <h4 style="margin-top:0;">⏳ ${attente.length} achat(s) attendent leur numéro (pas d'internet au moment de la vente)</h4>
         <p class="help-text">Ils seront envoyés automatiquement. Ensuite, réimprime leur ticket tombola ci-dessous (🖨️).</p>
@@ -467,6 +470,199 @@ function tombolaReimprimer(numero) {
   if (!x) return;
   const numeros = tomb.tickets.filter((k) => k.tombola === t.id && k.vente === x.vente && !k.annule).map((k) => k.numero).sort((a, b) => a - b);
   tombolaImprimerSeul({ nom: t.nom, lot: t.lot, tirage: t.tirage, dateFin: t.dateFin, numeros, client: x.client });
+}
+
+// =====================================================================
+// ---------- 📣 12/12 : inviter les participants au tirage (WhatsApp) ----------
+// =====================================================================
+// Une ligne par participant (regroupé par numéro de téléphone, tickets annulés exclus).
+// Le bouton 💬 ouvre WhatsApp avec l'invitation déjà écrite : il reste à appuyer sur « Envoyer ».
+// (WhatsApp ne permet pas à une app d'envoyer seule à tout le monde.)
+const TOMBOLA_MSG_KEY = "bsk_tombola_invitation";      // { modele, heure, live }
+const TOMBOLA_PREVENUS_KEY = "bsk_tombola_prevenus";   // { idTombola: { cleTel: dateISO } }
+
+const TOMBOLA_MODELE_INVITATION =
+"Bonjour {prenom} 👋🏽\n\n" +
+"🎉 C'est le grand jour ! Le tirage au sort de la *{tombola}* a lieu *{jour} à {heure}* 🎟️\n\n" +
+"🎁 À gagner : *{lot}*\n" +
+"🍀 Tes numéros : *{numeros}*\n\n" +
+"Tu es invité(e) à venir vivre le tirage avec nous à la boutique *BSK PARFUMERIE* (Grand-Dakar, Garage Casamance) 🛍️\n" +
+"Tu ne peux pas te déplacer ? Suis le tirage en direct sur notre live {live} 📲\n\n" +
+"Pense à garder ton ticket : il sera demandé pour récupérer le lot.\n" +
+"On t'attend ! 🧡\n" +
+"— L'équipe BSK";
+
+function tombolaInvitReglages() {
+  const r = tombolaLireJson(TOMBOLA_MSG_KEY, {});
+  return { modele: r.modele || TOMBOLA_MODELE_INVITATION, heure: r.heure || "20h", live: r.live !== undefined ? r.live : "TikTok" };
+}
+function tombolaInvitSauver(champ, valeur) {
+  const r = tombolaLireJson(TOMBOLA_MSG_KEY, {});
+  r[champ] = valeur;
+  tombolaEcrireJson(TOMBOLA_MSG_KEY, r);
+}
+function tombolaInvitRemettre() {
+  const r = tombolaLireJson(TOMBOLA_MSG_KEY, {});
+  delete r.modele;
+  tombolaEcrireJson(TOMBOLA_MSG_KEY, r);
+  const ta = document.getElementById("tb-invit-modele");
+  if (ta) ta.value = TOMBOLA_MODELE_INVITATION;
+}
+
+// clé d'un téléphone (même règle que les fiches clients) et numéro WhatsApp complet
+function tombolaCleTel(tel) {
+  const d = String(tel || "").replace(/\D/g, "");
+  if (d.length < 9) return "";
+  return typeof clientPhoneKey === "function" ? clientPhoneKey(tel) : d.slice(-9);
+}
+function tombolaWaNumero(tel) {
+  let d = String(tel || "").replace(/\D/g, "").replace(/^00/, "");
+  if (d.length >= 11 && !d.startsWith("221")) return d;   // numéro étranger écrit avec son indicatif (ex. +33…)
+  return d.length >= 9 ? "221" + d.slice(-9) : "";
+}
+
+// participants de la tombola : avec téléphone (regroupés) / sans téléphone
+function tombolaParticipants(t) {
+  const avec = new Map(), sans = [];
+  tomb.tickets.filter((x) => x.tombola === t.id && !x.annule).forEach((x) => {
+    const k = tombolaCleTel(x.tel);
+    if (!k) { sans.push(x); return; }
+    if (!avec.has(k)) avec.set(k, { cle: k, tel: x.tel, client: "", numeros: [] });
+    const p = avec.get(k);
+    p.numeros.push(Number(x.numero));
+    if (!p.client && x.client) p.client = x.client;
+  });
+  const L = [...avec.values()];
+  L.forEach((p) => p.numeros.sort((a, b) => a - b));
+  L.sort((a, b) => String(a.client || "~").localeCompare(String(b.client || "~"), "fr"));
+  return { avec: L, sans: sans.sort((a, b) => a.numero - b.numero) };
+}
+
+function tombolaPrenom(nom) {
+  const p = String(nom || "").trim().split(/\s+/)[0] || "";
+  return /^client$/i.test(p) || !/[^\W\d_]/.test(p) ? "" : p;
+}
+function tombolaJourTirage(t) {
+  if (!t.tirage) return "bientôt";
+  if (t.tirage === todayLocalStr()) return "ce soir";
+  return "le " + tombolaDateFr(t.tirage);
+}
+// texte de l'invitation pour un participant (p = null : message général, ex. liste de diffusion)
+function tombolaInvitTexte(t, p) {
+  const r = tombolaInvitReglages();
+  const ta = document.getElementById("tb-invit-modele");
+  const modele = ta ? ta.value : r.modele;
+  const nums = p ? p.numeros.map(tombolaNum).join(", ") : "ceux de ton ticket";
+  return modele
+    .replace(/\{prenom\}/g, p ? tombolaPrenom(p.client) : "")
+    .replace(/\{tombola\}/g, t.nom || "tombola BSK")
+    .replace(/\{lot\}/g, t.lot || "")
+    .replace(/\{numeros\}/g, nums)
+    .replace(/\{jour\}/g, tombolaJourTirage(t))
+    .replace(/\{heure\}/g, (document.getElementById("tb-invit-heure")?.value || r.heure || "").trim())
+    .replace(/\{live\}/g, (document.getElementById("tb-invit-live")?.value ?? r.live ?? "").trim())
+    .replace(/[ \t]+,/g, ",").replace(/[ \t]{2,}/g, " ").replace(/ +\n/g, "\n");
+}
+
+function tombolaPrevenus(t) { return (tombolaLireJson(TOMBOLA_PREVENUS_KEY, {})[t.id]) || {}; }
+
+async function tombolaPrevenirOuvrir() {
+  tomb.prevenir = !tomb.prevenir;
+  renderTombolaView();
+  if (tomb.prevenir) {
+    await tombolaCharger(); // les tickets de tous les appareils
+    setTimeout(() => document.getElementById("tb-invit")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+}
+
+function tombolaInviter(cle) {
+  const t = tombolaActive();
+  if (!t) return;
+  const p = tombolaParticipants(t).avec.find((x) => x.cle === cle);
+  if (!p) return;
+  const num = tombolaWaNumero(p.tel);
+  if (!num) return alert("Numéro de téléphone incomplet.");
+  window.open(`https://wa.me/${num}?text=${encodeURIComponent(tombolaInvitTexte(t, p))}`, "_blank");
+  const tout = tombolaLireJson(TOMBOLA_PREVENUS_KEY, {});
+  tout[t.id] = tout[t.id] || {};
+  tout[t.id][cle] = new Date().toISOString();
+  tombolaEcrireJson(TOMBOLA_PREVENUS_KEY, tout);
+  tombolaPrevenirMaj(t);
+}
+
+// met à jour la liste et le compteur sans toucher au message en cours d'écriture
+function tombolaPrevenirMaj(t) {
+  const box = document.getElementById("tb-invit-liste");
+  if (box) box.innerHTML = tombolaPrevenirListe(t);
+}
+
+async function tombolaCopier(texte, quoi) {
+  try { await navigator.clipboard.writeText(texte); alert(`✅ ${quoi} copié${quoi.endsWith("s") ? "s" : ""}.`); }
+  catch (e) { prompt(`Copie ${quoi.toLowerCase()} :`, texte); }
+}
+function tombolaCopierNumeros() {
+  const t = tombolaActive();
+  if (!t) return;
+  const L = tombolaParticipants(t).avec.map((p) => "+" + tombolaWaNumero(p.tel)).filter((x) => x.length > 5);
+  if (!L.length) return alert("Aucun numéro de téléphone.");
+  tombolaCopier(L.join("\n"), `${L.length} numéros`);
+}
+function tombolaCopierMessage() {
+  const t = tombolaActive();
+  if (t) tombolaCopier(tombolaInvitTexte(t, null), "Message");
+}
+
+function tombolaPrevenirListe(t) {
+  const esc = proEscape;
+  const { avec, sans } = tombolaParticipants(t);
+  const faits = tombolaPrevenus(t);
+  const nbFaits = avec.filter((p) => faits[p.cle]).length;
+  return `
+    <div class="dashboard-summary" style="margin:8px 0;">
+      <div class="card"><div class="label">Participants à inviter</div><div class="value">${avec.length}</div></div>
+      <div class="card"><div class="label">Déjà invités</div><div class="value ${nbFaits === avec.length && avec.length ? "text-pos" : ""}">${nbFaits} / ${avec.length}</div></div>
+      <div class="card"><div class="label">Tickets sans téléphone</div><div class="value">${sans.length}</div></div>
+    </div>
+    ${avec.length ? avec.map((p) => {
+      const fait = faits[p.cle];
+      return `<div class="task ${fait ? "done" : ""}" style="cursor:default;justify-content:space-between;flex-wrap:wrap;">
+        <span>
+          <span class="task-title" style="text-decoration:none;">${esc(p.client || "Client sans nom")}</span>
+          <span class="task-sub"> • ${esc(p.tel)}</span><br>
+          <span class="task-sub">🎟️ ${p.numeros.map(tombolaNum).join(", ")}${fait ? ` • ✅ invité(e) le ${esc(new Date(fait).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))}` : ""}</span>
+        </span>
+        <button class="${fait ? "secondary-btn" : "primary-btn"} small-btn" onclick="tombolaInviter('${esc(p.cle)}')">${fait ? "🔁 Renvoyer" : "💬 Inviter"}</button>
+      </div>`;
+    }).join("") : `<div class="task-empty">Aucun participant avec un numéro de téléphone pour l'instant.</div>`}
+    ${sans.length ? `<details style="margin-top:8px;"><summary class="help-text" style="cursor:pointer;">📵 ${sans.length} ticket(s) sans téléphone (impossible à prévenir par WhatsApp)</summary>
+      <p class="help-text">${sans.map((x) => `${tombolaNum(x.numero)} ${esc(x.client || "sans nom")}`).join(" • ")}</p></details>` : ""}`;
+}
+
+function tombolaPrevenirHtml(t) {
+  const r = tombolaInvitReglages();
+  const esc = proEscape;
+  return `<div class="payment-section" id="tb-invit" style="margin-top:12px;border-color:#ec4899;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <h3 style="margin:0;">📣 Inviter les participants au tirage</h3>
+      <button class="secondary-btn small-btn" onclick="tomb.prevenir=false;renderTombolaView()">✕ Fermer</button>
+    </div>
+    <p class="help-text">Chaque bouton 💬 ouvre WhatsApp avec l'invitation déjà écrite pour ce client (son prénom et ses numéros) : il ne reste qu'à appuyer sur <strong>Envoyer</strong>. Tirage : <strong>${esc(tombolaJourTirage(t))}</strong>${t.tirage ? ` (${esc(tombolaDateFr(t.tirage))})` : ""}.</p>
+    <div class="form-grid">
+      <label>Heure du tirage<input type="text" id="tb-invit-heure" value="${esc(r.heure)}" oninput="tombolaInvitSauver('heure', this.value)" placeholder="20h" /></label>
+      <label>Où suivre le live<input type="text" id="tb-invit-live" value="${esc(r.live)}" oninput="tombolaInvitSauver('live', this.value)" placeholder="Ex : TikTok @bsk" /></label>
+    </div>
+    <details style="margin:8px 0;">
+      <summary style="cursor:pointer;">✏️ Voir / modifier le message</summary>
+      <textarea id="tb-invit-modele" rows="13" style="width:100%;margin-top:6px;padding:8px 10px;border-radius:8px;border:1px solid #d1d5db;font-family:inherit;font-size:14px;" oninput="tombolaInvitSauver('modele', this.value)">${esc(r.modele)}</textarea>
+      <p class="help-text">Mots remplacés automatiquement : {prenom} {numeros} {lot} {tombola} {jour} {heure} {live}. Les *étoiles* mettent en gras dans WhatsApp.
+        <button class="secondary-btn small-btn" onclick="tombolaInvitRemettre()">↺ Message d'origine</button></p>
+    </details>
+    <div class="cash-actions">
+      <button class="secondary-btn small-btn" onclick="tombolaCopierNumeros()">📋 Copier tous les numéros</button>
+      <button class="secondary-btn small-btn" onclick="tombolaCopierMessage()">📋 Copier le message (liste de diffusion)</button>
+    </div>
+    <div id="tb-invit-liste">${tombolaPrevenirListe(t)}</div>
+  </div>`;
 }
 
 // ---------- 🎲 tirage au sort ----------
