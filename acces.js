@@ -4,7 +4,7 @@
 // • À l'ouverture, l'app demande « Qui es-tu ? » puis le mot de passe de la personne.
 // • La liste des personnes autorisées est dans Google Sheets (feuille « Acces », actions acces_… de Code.gs) :
 //   la même pour tous les appareils. Les mots de passe ne sont jamais écrits en clair (empreinte seulement).
-// • Le code Pro (0507) ouvre toujours l'app (bouton « 👑 Patronne »).
+// • Le code Pro (0507) ouvre toujours l'app (bouton « 👑 Luqman »).
 // • Une connexion dure 8 heures, puis le mot de passe est redemandé.
 // • Pro → « 👥 Accès à l'app » : ajouter une personne, changer son mot de passe, la retirer.
 // • Tant que personne n'est ajouté, l'écran de connexion n'apparaît pas.
@@ -14,6 +14,7 @@ const ACCES_LISTE_KEY = "bsk_acces_liste";        // { personnes: [{id, nom}], a
 const ACCES_SESSION_KEY = "bsk_acces_session";    // { id, nom, jusqua }
 const ACCES_HL_KEY = "bsk_acces_hors_ligne";      // { id: { sel, h } } : pour entrer sans internet
 const ACCES_DUREE_H = 8;
+const ACCES_NOM_PATRON = "Luqman";              // ✅ nom affiché pour l'accès avec le code Pro
 
 const acces = {
   liste: null,         // personnes autorisées (null = jamais chargé sur cet appareil)
@@ -62,7 +63,7 @@ function accesDeconnecter(sansQuestion) {
 function accesVerifier() {
   if (!accesActif()) { accesFermerEcran(); accesBadge(); return; }
   // code Pro déjà tapé dans cet onglet = la patronne est là (ex. elle vient d'ajouter la 1re personne)
-  if (!accesSession() && typeof isProUnlocked === "function" && isProUnlocked()) accesEcrire(ACCES_SESSION_KEY, { id: "patronne", nom: "Patronne", jusqua: Date.now() + ACCES_DUREE_H * 3600000 });
+  if (!accesSession() && typeof isProUnlocked === "function" && isProUnlocked()) accesEcrire(ACCES_SESSION_KEY, { id: "patronne", nom: ACCES_NOM_PATRON, jusqua: Date.now() + ACCES_DUREE_H * 3600000 });
   const s = accesSession();
   // (v = version du mot de passe : s'il a été changé, la personne doit se reconnecter)
   if (s && (s.id === "patronne" || acces.liste.some((p) => p.id === s.id && (!p.v || !s.v || p.v === s.v)))) { accesFermerEcran(); accesBadge(); return; }
@@ -122,7 +123,7 @@ function accesRendreEcran(message) {
       <p class="acces-question">👋 Qui es-tu ?</p>
       <div class="acces-noms">
         ${acces.liste.map((p) => `<button type="button" class="acces-nom" onclick="accesChoisir('${accesEsc(p.id)}')">👤 ${accesEsc(p.nom)}</button>`).join("")}
-        <button type="button" class="acces-nom acces-patronne" onclick="accesChoisir('patronne')">👑 Patronne</button>
+        <button type="button" class="acces-nom acces-patronne" onclick="accesChoisir('patronne')">👑 ${accesEsc(ACCES_NOM_PATRON)}</button>
       </div>
       ${acces.serveur === "offline" ? `<p class="help-text">📴 Pas d'internet : seules les personnes déjà connectées sur cet appareil peuvent entrer.</p>` : ""}
     </div>`;
@@ -130,7 +131,7 @@ function accesRendreEcran(message) {
   }
   const pause = Math.max(0, Math.ceil((acces.pauseJusqua - Date.now()) / 1000));
   el.innerHTML = `<div class="acces-carte">${tete}
-    <p class="acces-question">${c.id === "patronne" ? "👑 Patronne" : "👤 " + accesEsc(c.nom)}</p>
+    <p class="acces-question">${c.id === "patronne" ? "👑 " + accesEsc(ACCES_NOM_PATRON) : "👤 " + accesEsc(c.nom)}</p>
     <form onsubmit="accesEntrer(event)" autocomplete="off">
       <input type="password" id="acces-mdp" placeholder="${c.id === "patronne" ? "Code Pro" : "Mot de passe"}" ${c.id === "patronne" ? 'inputmode="numeric"' : ""} autocomplete="current-password" ${pause || acces.occupe ? "disabled" : ""} />
       <button type="submit" class="primary-btn" ${pause || acces.occupe ? "disabled" : ""}>${acces.occupe ? "⏳ Vérification…" : pause ? `⏳ Attends ${pause} s` : "Entrer"}</button>
@@ -143,7 +144,7 @@ function accesRendreEcran(message) {
 }
 
 function accesChoisir(id) {
-  acces.choisi = id === "patronne" ? { id: "patronne", nom: "Patronne" } : (acces.liste || []).find((p) => p.id === id) || null;
+  acces.choisi = id === "patronne" ? { id: "patronne", nom: ACCES_NOM_PATRON } : (acces.liste || []).find((p) => p.id === id) || null;
   accesRendreEcran();
 }
 
@@ -165,7 +166,7 @@ async function accesEntrer(e) {
   const mdp = document.getElementById("acces-mdp")?.value || "";
   if (!c || !mdp || acces.occupe || acces.pauseJusqua > Date.now()) return;
   if (c.id === "patronne") {
-    if (mdp === PRO_PASSWORD) accesOuvrirSession("patronne", "Patronne");
+    if (mdp === PRO_PASSWORD) accesOuvrirSession("patronne", ACCES_NOM_PATRON);
     else accesRate("Code incorrect.");
     return;
   }
@@ -211,7 +212,7 @@ function accesBadge() {
   if (!s || !accesActif()) { b?.remove(); return; }
   if (!b) { b = document.createElement("div"); b.id = "acces-badge"; header.appendChild(b); }
   const fin = new Date(Number(s.jusqua)).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  b.innerHTML = `<span>${s.id === "patronne" ? "👑" : "👤"} <strong>${accesEsc(s.nom)}</strong><br><small>connecté(e) jusqu'à ${fin}</small></span>
+  b.innerHTML = `<span>${s.id === "patronne" ? "👑" : "👤"} <strong>${accesEsc(s.id === "patronne" ? ACCES_NOM_PATRON : s.nom)}</strong><br><small>connecté(e) jusqu'à ${fin}</small></span>
     <button type="button" class="secondary-btn small-btn" onclick="accesDeconnecter()">🚪 Se déconnecter</button>`;
 }
 
@@ -252,7 +253,7 @@ function renderAccesView() {
     <div class="payment-section">
       <h3 style="margin-top:0;">👥 Personnes autorisées</h3>
       <p class="help-text" style="margin-top:0;">${actifs.length
-        ? `✅ L'écran de connexion est <strong>actif</strong> : à l'ouverture, chacun choisit son nom et tape son mot de passe. La connexion dure ${ACCES_DUREE_H} heures. Ton code Pro ouvre toujours l'app (bouton « 👑 Patronne »).`
+        ? `✅ L'écran de connexion est <strong>actif</strong> : à l'ouverture, chacun choisit son nom et tape son mot de passe. La connexion dure ${ACCES_DUREE_H} heures. Ton code Pro ouvre toujours l'app (bouton « 👑 ${accesEsc(ACCES_NOM_PATRON)} »).`
         : `L'écran de connexion n'est <strong>pas encore actif</strong> : il s'allume dès que tu ajoutes la première personne.`}</p>
       ${actifs.length ? actifs.map((p) => `<div class="acces-ligne">
         <div><strong>👤 ${accesEsc(p.nom)}</strong><br><small class="help-text">Dernière connexion : ${accesEsc(accesDateFr(p.derniere))}</small></div>
