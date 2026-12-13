@@ -1228,6 +1228,21 @@
       <div id="zakat-content" class="hidden"></div>
     </section>
 
+    <!-- ✅ 13/12 : accès à l'app (Pro) -->
+    <section id="view-acces" class="view hidden">
+      <h2>Accès à l'app</h2>
+      <div id="lock-acces" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour gérer les accès à l'app.</p>
+        <form onsubmit="unlockView(event, 'acces')">
+          <input type="password" id="lock-acces-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-acces-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="acces-content" class="hidden"></div>
+    </section>
+
     <section id="view-tombola" class="view hidden">
       <h2>Tombola</h2>
       <div id="lock-tombola" class="pro-lock hidden">
@@ -1449,6 +1464,7 @@
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="app.js"></script>
+  <script src="acces.js"></script> <!-- ✅ 13/12 : écran de connexion (après app.js) -->
   <script src="livraisons.js"></script>
   <script src="b2b.js"></script>
   <script src="promos.js"></script>
