@@ -92,19 +92,47 @@ async function accesChargerListe() {
     if (acces.liste === null) acces.liste = []; // jamais configuré sur cet appareil
   }
   accesVerifier();
+  // écran affiché sur la liste des noms : on la met à jour (personne ajoutée / retirée)
+  if (document.getElementById("acces-ecran") && accesActif()) {
+    if (acces.choisi && acces.choisi.id !== "patronne" && !acces.liste.some((p) => p.id === acces.choisi.id)) acces.choisi = null;
+    if (!acces.choisi) accesRendreEcran();
+  }
   accesRendreSiVisible();
 }
 
 // ---------- écran de connexion ----------
 function accesAfficherEcran() {
   let el = document.getElementById("acces-ecran");
+  // ✅ 14/12 : écran déjà affiché avec son contenu → on ne le redessine pas (le mot de passe en cours de saisie reste)
+  if (el && el.querySelector(".acces-carte") && !el.querySelector(".acces-attente")) return;
   if (!el) {
     el = document.createElement("div");
     el.id = "acces-ecran";
-    document.body.appendChild(el);
+    (document.body || document.documentElement).appendChild(el);
   }
-  document.body.classList.add("acces-bloque");
+  document.body && document.body.classList.add("acces-bloque");
   accesRendreEcran();
+}
+
+// ✅ 14/12 : si l'écran ne peut pas se dessiner, on n'affiche JAMAIS une page blanche :
+// carte de secours avec le code Pro (0507) et le message d'erreur
+let accesDerniereErreur = "";
+window.addEventListener("error", (e) => { accesDerniereErreur = (e && (e.message || (e.error && e.error.message))) || ""; });
+function accesEcranSecours(err) {
+  const el = document.getElementById("acces-ecran");
+  if (!el) return;
+  el.innerHTML = `<div class="acces-carte acces-secours">
+    <h2>BSK - Caisse</h2>
+    <p class="acces-question">🔒 Connexion</p>
+    <p class="help-text">L'écran de connexion a eu un problème. ${ACCES_NOM_PATRON} peut entrer avec le code Pro.</p>
+    <form onsubmit="event.preventDefault(); if (document.getElementById('acces-secours-mdp').value === PRO_PASSWORD) accesOuvrirSession('patronne', ACCES_NOM_PATRON); else document.getElementById('acces-secours-err').classList.remove('hidden');">
+      <input type="password" id="acces-secours-mdp" inputmode="numeric" placeholder="Code Pro" autocomplete="off" />
+      <button type="submit" class="primary-btn">Entrer</button>
+    </form>
+    <p class="pro-error hidden" id="acces-secours-err">Code incorrect.</p>
+    <button type="button" class="secondary-btn" style="margin-top:8px;" onclick="location.reload()">🔄 Recharger la page</button>
+    <p class="help-text" style="font-size:11px;margin-top:10px;">Détail pour Claude : ${accesEsc(String(err || accesDerniereErreur || "contenu vide").slice(0, 200))}</p>
+  </div>`;
 }
 function accesFermerEcran() {
   document.getElementById("acces-ecran")?.remove();
@@ -112,11 +140,19 @@ function accesFermerEcran() {
 }
 
 function accesRendreEcran(message) {
+  try { accesRendreEcranSansSecours(message); }
+  catch (e) { console.error("Écran de connexion :", e); accesEcranSecours(e && e.message); }
+}
+function accesRendreEcranSansSecours(message) {
   const el = document.getElementById("acces-ecran");
   if (!el) return;
   const nomBoutique = (typeof BOUTIQUE !== "undefined" && BOUTIQUE.nom) || "BSK";
   const tete = `<img src="logo.png" alt="" class="acces-logo" onerror="this.remove()"><h2>${accesEsc(nomBoutique)} - Caisse</h2>`;
-  if (acces.liste === null) { el.innerHTML = `<div class="acces-carte">${tete}<p class="help-text">⏳ Vérification de l'accès…</p></div>`; return; }
+  if (acces.liste === null) {
+    el.innerHTML = `<div class="acces-carte acces-attente">${tete}<p class="help-text">⏳ Vérification de l'accès…</p>
+      <button type="button" class="link-btn acces-retour" onclick="accesChoisir('patronne')">👑 ${accesEsc(ACCES_NOM_PATRON)} : entrer avec le code Pro</button></div>`;
+    return;
+  }
   const c = acces.choisi;
   if (!c) {
     el.innerHTML = `<div class="acces-carte">${tete}
@@ -144,6 +180,7 @@ function accesRendreEcran(message) {
 }
 
 function accesChoisir(id) {
+  if (acces.liste === null && id === "patronne") acces.liste = acces.liste || []; // pendant la vérification
   acces.choisi = id === "patronne" ? { id: "patronne", nom: ACCES_NOM_PATRON } : (acces.liste || []).find((p) => p.id === id) || null;
   accesRendreEcran();
 }
@@ -408,6 +445,12 @@ async function accesRetirer(id) {
   `;
   document.head.appendChild(st);
 })();
+
+// ✅ 14/12 : garde-fou contre la page blanche (écran présent mais vide)
+setInterval(() => {
+  const el = document.getElementById("acces-ecran");
+  if (el && !el.querySelector(".acces-carte")) accesEcranSecours();
+}, 2000);
 
 // ---------- démarrage ----------
 (function accesDemarrer() {
