@@ -27,7 +27,7 @@
       <button class="nav-pro" onclick="showView('b2b')">B2B 🏢 🔒</button>
       <button onclick="showView('clients')">Clients</button>
       <button onclick="showView('frais')">Frais</button>
-      <button onclick="showView('bar-parfum')">Bar à parfum</button>
+      <button onclick="showView('bar-parfum')">Bar</button>
       <button class="nav-pro" onclick="showView('pro')">Pro 🔒</button>
     </nav>
 
@@ -1044,45 +1044,10 @@
     </section>
 
     <!-- ============ VUE BAR À PARFUM ============ -->
+    <!-- ✅ 15/12 : bar au ml (parfum, musc, thiouraye) : contenu dessiné par bar.js -->
     <section id="view-bar-parfum" class="view hidden">
-      <h2>Bar à parfum</h2>
-
-      <!-- ✅ RUPTURES -->
-      <div class="perfume-alerts">
-        <div class="alert-box out">
-          <h3>🔴 En rupture (<span id="perfume-out-count">0</span>)</h3>
-          <div id="perfume-out-list"></div>
-        </div>
-        <div class="alert-box half">
-          <h3>🟠 Bientôt vide – 0,5L (<span id="perfume-half-count">0</span>)</h3>
-          <div id="perfume-half-list"></div>
-        </div>
-      </div>
-
-      <!-- ✅ NOUVELLE RÉFÉRENCE -->
-      <div class="payment-section">
-        <h3>➕ Nouvelle référence</h3>
-        <div class="inline-form">
-          <input type="text" id="new-perfume-name" placeholder="Nom de la référence" />
-          <select id="new-perfume-level">
-            <option value="full">1L ou plus</option>
-            <option value="half">0,5L</option>
-            <option value="out">Rupture</option>
-          </select>
-          <button class="primary-btn" onclick="addPerfume()">Ajouter</button>
-        </div>
-      </div>
-
-      <table>
-        <thead>
-          <tr>
-            <th>Référence</th>
-            <th>Niveau</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody id="perfume-table-body"></tbody>
-      </table>
+      <h2>Bar 🧴🌸🔥</h2>
+      <div id="bar-content"><p class="help-text">⏳ Chargement des bouteilles…</p></div>
     </section>
 
     <!-- ============ VUE BILAN (protégée par code) ============ -->
@@ -1465,6 +1430,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="app.js"></script>
   <script src="acces.js"></script> <!-- ✅ 13/12 : écran de connexion (après app.js) -->
+  <script src="bar.js"></script> <!-- ✅ 15/12 : bar au ml (après app.js) -->
   <script src="livraisons.js"></script>
   <script src="b2b.js"></script>
   <script src="promos.js"></script>
