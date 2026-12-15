@@ -44,17 +44,23 @@ const barNorm = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").
 function barTypeProduit(p) {
   if (!p) return null;
   const k = barNorm(p.name);
+  // ✅ 15/12 : « Remplissage 50ml / 30ml » puisent dans les mêmes bouteilles que le Bar à parfum
+  if (k.includes("remplissage")) return k.includes("musc") ? "musc" : k.includes("thiouraye") ? "thiouraye" : "parfum";
   if (!/\bbar\b/.test(k)) return null;
   if (k.includes("parfum")) return "parfum";
   if (k.includes("musc")) return "musc";
   if (k.includes("thiouraye") || k.includes("thiourai") || k.includes("thioraye")) return "thiouraye";
   return null;
 }
+// formats par défaut (15/12) : parfum 50 ml, musc 30 ml, thiouraye 150 g
+const BAR_FORMAT_DEFAUT = { parfum: 50, musc: 30, thiouraye: 150 };
+const barU = (type) => (type === "thiouraye" ? "g" : "ml");
+const barEstRemplissage = (p) => barNorm(p && p.name).includes("remplissage");
 function barContenance(p) {
   const r = Number((bar.reglages.contenances || {})[p.id]);
   if (r > 0) return r;
-  const m = String(p.name || "").match(/(\d+)\s*ml/i);
-  return m ? Number(m[1]) : 50;
+  const m = String(p.name || "").match(/(\d+)\s*(ml|g|gr)\b/i);
+  return m ? Number(m[1]) : BAR_FORMAT_DEFAUT[barTypeProduit(p)] || 50;
 }
 const barActif = () => bar.serveur === "ok" || (bar.serveur === "offline" && bar.charge);
 
@@ -185,7 +191,7 @@ function barOuvrir(productId) {
   const p = (products || []).find((x) => x.id === productId);
   if (!p) return;
   if (!bar.refs.some((r) => r.actif && r.type === barTypeProduit(p))) {
-    alert(`Aucune référence de ${BAR_TYPES[barTypeProduit(p)].label.toLowerCase()} pour l'instant.\n\nAjoute-les dans l'onglet « Bar ».`);
+    alert(`Aucune référence de ${BAR_TYPES[barTypeProduit(p)].label.toLowerCase()} pour l'instant.\n\nAjoute-les dans Pro → 🧴 Bar.`);
     return;
   }
   bar.produitId = productId; bar.compo = []; bar.choisie = null; bar.rechCompo = "";
@@ -205,11 +211,11 @@ function barDessinerCompo(complet) {
   const m = document.getElementById("bar-modal");
   const p = barProduit();
   if (!m || !p) return;
-  const type = barTypeProduit(p), C = barContenance(p), total = barRempli(), reste = C - total;
+  const type = barTypeProduit(p), C = barContenance(p), total = barRempli(), reste = C - total, u = barU(type);
   if (complet || !m.querySelector(".bar-compo-carte")) {
     m.innerHTML = `<div class="modal-content bar-compo-carte">
       <div class="bar-tete">
-        <h3>${BAR_TYPES[type].ico} ${barEsc(p.name)} : flacon de ${C} ml</h3>
+        <h3>${BAR_TYPES[type].ico} ${barEsc(p.name)} : ${barEstRemplissage(p) ? "remplissage" : "flacon"} de ${C} ${u}</h3>
         <button type="button" class="secondary-btn small-btn" onclick="barFermer()">✕</button>
       </div>
       <p class="help-text" style="margin:4px 0 0;">Choisis une ou plusieurs références. Le flacon peut être vendu sans être tout à fait plein.</p>
@@ -220,12 +226,13 @@ function barDessinerCompo(complet) {
         <strong>➕ Ajouter une référence</strong>
         <input type="search" id="bar-rech" placeholder="🔍 Chercher une référence…" autocomplete="off" oninput="bar.rechCompo=this.value;barDessinerRefs()" />
         <div class="bar-refs" id="bar-refs"></div>
+        <div class="help-text" id="bar-refs-info" style="margin:4px 0 0;"></div>
         <div id="bar-qte" class="hidden">
-          <div style="margin-top:8px;"><strong id="bar-qte-nom"></strong> : combien de ml ?</div>
+          <div style="margin-top:8px;"><strong id="bar-qte-nom"></strong> : combien de ${u} ?</div>
           <div class="bar-ml-btns" id="bar-ml-btns"></div>
           <div class="bar-qte-ligne">
-            <input type="number" id="bar-ml" min="1" inputmode="numeric" placeholder="ml" oninput="barMajEffet()" />
-            <span>ml</span>
+            <input type="number" id="bar-ml" min="1" inputmode="numeric" placeholder="${u}" oninput="barMajEffet()" />
+            <span>${u}</span>
             <button type="button" class="primary-btn small-btn" onclick="barAjouterLigne()">Ajouter</button>
           </div>
           <div class="bar-effet" id="bar-effet"></div>
@@ -238,20 +245,20 @@ function barDessinerCompo(complet) {
     </div>`;
   }
   const couleurDe = (c) => barCouleur(bar.refs.find((r) => r.id === c.ref) || {});
-  m.querySelector("#bar-jauge").innerHTML = bar.compo.map((c) => `<div style="width:${(c.ml / C) * 100}%;background:${couleurDe(c)}">${c.ml / C >= 0.16 ? c.ml + " ml" : ""}</div>`).join("");
-  m.querySelector("#bar-rempli").innerHTML = `Rempli : <strong class="${reste === 0 ? "ok" : ""}">${total} / ${C} ml</strong>`;
-  m.querySelector("#bar-reste").innerHTML = reste > 0 ? `Reste à remplir : <strong>${reste} ml</strong>` : `<strong class="ok">✅ Flacon plein</strong>`;
+  m.querySelector("#bar-jauge").innerHTML = bar.compo.map((c) => `<div style="width:${(c.ml / C) * 100}%;background:${couleurDe(c)}">${c.ml / C >= 0.16 ? c.ml + " " + u : ""}</div>`).join("");
+  m.querySelector("#bar-rempli").innerHTML = `Rempli : <strong class="${reste === 0 ? "ok" : ""}">${total} / ${C} ${u}</strong>`;
+  m.querySelector("#bar-reste").innerHTML = reste > 0 ? `Reste à remplir : <strong>${reste} ${u}</strong>` : `<strong class="ok">✅ Plein</strong>`;
   m.querySelector("#bar-lignes").innerHTML = bar.compo.map((c, i) => {
     const r = bar.refs.find((x) => x.id === c.ref);
     const d = r ? barDispo(r) : 0;
     return `<div class="bar-ligne"><span class="pastille" style="background:${couleurDe(c)}"></span>
-      <div class="nom">${barEsc(c.nom)}<br><small>${d === Infinity ? "bouteille pas encore mesurée" : `il restera ${fmt(d)} ml dans la bouteille`}</small></div>
-      <span class="ml">${c.ml} ml</span><button type="button" onclick="bar.compo.splice(${i},1);barDessinerCompo()">✕</button></div>`;
+      <div class="nom">${barEsc(c.nom)}<br><small>${d === Infinity ? "bouteille pas encore mesurée" : `il restera ${fmt(d)} ${u} dans la bouteille`}</small></div>
+      <span class="ml">${c.ml} ${u}</span><button type="button" onclick="bar.compo.splice(${i},1);barDessinerCompo()">✕</button></div>`;
   }).join("");
   m.querySelector("#bar-choix").classList.toggle("hidden", reste <= 0);
   const ok = m.querySelector("#bar-ok");
   ok.disabled = total <= 0;
-  ok.textContent = total <= 0 ? "Choisis au moins une référence" : reste > 0 ? `🛒 Mettre au panier (${total} ml sur ${C})` : "🛒 Mettre au panier";
+  ok.textContent = total <= 0 ? "Choisis au moins une référence" : reste > 0 ? `🛒 Mettre au panier (${total} ${u} sur ${C})` : "🛒 Mettre au panier";
   barDessinerRefs();
   barDessinerQte();
 }
@@ -261,14 +268,20 @@ function barDessinerRefs() {
   const p = barProduit();
   if (!box || !p) return;
   const q = barNorm(bar.rechCompo);
-  const L = barRefsType(barTypeProduit(p)).filter((r) => !q || barNorm(r.nom).includes(q)).filter((r) => !bar.compo.some((c) => c.ref === r.id))
-    .sort((a, b) => (barDispo(b) > 0) - (barDispo(a) > 0) || a.nom.localeCompare(b.nom, "fr"));
+  const u = barU(barTypeProduit(p));
+  // ✅ 15/12 : les références en rupture (0, ou déjà toutes prises dans le panier) ne sont pas proposées
+  const tous = barRefsType(barTypeProduit(p)).filter((r) => !bar.compo.some((c) => c.ref === r.id));
+  const dispo = tous.filter((r) => barDispo(r) > 0 && !(r.ml === null && r.ancien === "out"));
+  const L = dispo.filter((r) => !q || barNorm(r.nom).includes(q)).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+  const nbRupture = tous.length - dispo.length;
   box.innerHTML = L.map((r) => {
     const d = barDispo(r);
-    return `<button type="button" class="bar-ref ${bar.choisie === r.id ? "choisie" : ""}" ${d <= 0 ? "disabled" : ""} onclick="barChoisir('${barEsc(r.id)}')">
-      <strong>${barEsc(r.nom)}</strong><br><small>${d === Infinity ? "❓ pas mesurée" : d <= 0 ? "🔴 rupture" : fmt(d) + " ml"}</small>
+    return `<button type="button" class="bar-ref ${bar.choisie === r.id ? "choisie" : ""}" onclick="barChoisir('${barEsc(r.id)}')">
+      <strong>${barEsc(r.nom)}</strong><br><small>${d === Infinity ? "❓ pas mesurée" : fmt(d) + " " + u}</small>
       <div class="mini"><div style="width:${d === Infinity ? 0 : Math.min(100, d / 20)}%;background:${barCouleur(r)}"></div></div></button>`;
-  }).join("") || `<p class="help-text">Aucune référence trouvée.</p>`;
+  }).join("") || `<p class="help-text">${q ? "Aucune référence trouvée." : "Aucune référence disponible."}</p>`;
+  const info = document.getElementById("bar-refs-info");
+  if (info) info.textContent = nbRupture ? `${nbRupture} référence(s) en rupture non affichée(s).` : "";
 }
 function barChoisir(id) {
   const r = bar.refs.find((x) => x.id === id);
@@ -287,31 +300,31 @@ function barDessinerQte() {
   const r = bar.refs.find((x) => x.id === bar.choisie);
   if (!r) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
-  const C = barContenance(barProduit()), reste = C - barRempli(), d = barDispo(r);
+  const C = barContenance(barProduit()), reste = C - barRempli(), d = barDispo(r), u = barU(r.type);
   document.getElementById("bar-qte-nom").textContent = r.nom;
-  const base = C <= 10 ? [1, 2, 3, 5] : C <= 30 ? [5, 10, 15, 20] : [5, 10, 15, 20, 25, 30, 40];
+  const base = C <= 10 ? [1, 2, 3, 5] : C <= 30 ? [5, 10, 15, 20] : C <= 60 ? [5, 10, 15, 20, 25, 30, 40] : [25, 50, 75, 100];
   const opts = [...new Set([...base, reste])].filter((x) => x > 0 && x <= reste).sort((a, b) => a - b);
   const v = Number(document.getElementById("bar-ml").value) || 0;
-  document.getElementById("bar-ml-btns").innerHTML = opts.map((x) => `<button type="button" class="${x === v ? "actif" : ""}" ${x > d ? "disabled" : ""} onclick="document.getElementById('bar-ml').value=${x};barDessinerQte()">${x === reste ? `${x} ml (tout le reste)` : x + " ml"}</button>`).join("");
+  document.getElementById("bar-ml-btns").innerHTML = opts.map((x) => `<button type="button" class="${x === v ? "actif" : ""}" ${x > d ? "disabled" : ""} onclick="document.getElementById('bar-ml').value=${x};barDessinerQte()">${x === reste ? `${x} ${u} (tout le reste)` : x + " " + u}</button>`).join("");
   barMajEffet();
 }
 function barMajEffet() {
   const el = document.getElementById("bar-effet");
   const r = bar.refs.find((x) => x.id === bar.choisie);
   if (!el || !r) return;
-  const v = Number(document.getElementById("bar-ml").value) || 0, d = barDispo(r);
-  el.innerHTML = d === Infinity ? "Bouteille pas encore mesurée : fais un comptage dans l'onglet Bar."
-    : v > d ? `<span class="text-neg">⚠️ Il ne reste que ${fmt(d)} ml de ${barEsc(r.nom)}.</span>`
-    : v > 0 ? `Bouteille ${barEsc(r.nom)} : ${fmt(d)} ml → <strong>${fmt(d - v)} ml</strong> après cette vente` : "";
+  const v = Number(document.getElementById("bar-ml").value) || 0, d = barDispo(r), u = barU(r.type);
+  el.innerHTML = d === Infinity ? "Bouteille pas encore mesurée : fais un comptage dans Pro → 🧴 Bar."
+    : v > d ? `<span class="text-neg">⚠️ Il ne reste que ${fmt(d)} ${u} de ${barEsc(r.nom)}.</span>`
+    : v > 0 ? `${barEsc(r.nom)} : ${fmt(d)} ${u} → <strong>${fmt(d - v)} ${u}</strong> après cette vente` : "";
 }
 function barAjouterLigne() {
   const r = bar.refs.find((x) => x.id === bar.choisie);
   if (!r) return;
   const v = Math.round(Number(document.getElementById("bar-ml").value) || 0);
-  const reste = barContenance(barProduit()) - barRempli();
-  if (v <= 0) return alert("Indique un nombre de ml.");
-  if (v > reste) return alert(`Il ne reste que ${reste} ml à remplir dans le flacon.`);
-  if (v > barDispo(r)) return alert(`Il ne reste que ${fmt(barDispo(r))} ml de ${r.nom}.`);
+  const reste = barContenance(barProduit()) - barRempli(), u = barU(r.type);
+  if (v <= 0) return alert(`Indique un nombre de ${u}.`);
+  if (v > reste) return alert(`Il ne reste que ${reste} ${u} à remplir.`);
+  if (v > barDispo(r)) return alert(`Il ne reste que ${fmt(barDispo(r))} ${u} de ${r.nom}.`);
   bar.compo.push({ ref: r.id, nom: r.nom, ml: v });
   bar.choisie = null; bar.rechCompo = "";
   const rech = document.getElementById("bar-rech");
@@ -323,10 +336,14 @@ function barMettreAuPanier() {
   const p = barProduit();
   const total = barRempli();
   if (!p || total <= 0) return;
-  const C = barContenance(p);
+  const C = barContenance(p), u = barU(barTypeProduit(p));
   // stock de flacons (le produit « Bar à … » garde son stock de flacons vides)
   const deja = cart.filter((i) => i.productId === p.id).reduce((s, i) => s + i.qty, 0);
-  if (!(typeof isServiceProduct === "function" && isServiceProduct(p)) && deja + 1 > (Number(p.stock) || 0)) return alert(`Stock insuffisant : il ne reste que ${p.stock} flacon(s) « ${p.name} ».`);
+  if (!(typeof isServiceProduct === "function" && isServiceProduct(p)) && deja + 1 > (Number(p.stock) || 0)) {
+    return alert(barEstRemplissage(p)
+      ? `Le stock du produit « ${p.name} » est à ${p.stock}. Un remplissage n'utilise pas de flacon : mets son stock à 999999 dans Pro → 📦 Produits (comme Couture), il ne sera plus jamais bloqué.`
+      : `Stock insuffisant : il ne reste que ${p.stock} flacon(s) « ${p.name} ».`);
+  }
   let prix = typeof getPromoPrice === "function" ? getPromoPrice(p.price, p) : p.price;
   let gros = false;
   if (document.getElementById("wholesale-mode")?.checked) {
@@ -336,7 +353,7 @@ function barMettreAuPanier() {
     if (!custom || custom <= 0) return;
     prix = custom; gros = true;
   }
-  if (total < C && !confirm(`Le flacon n'est pas plein : ${total} ml sur ${C} ml.\n\nLe mettre quand même au panier à ${fmt(prix)} FCFA ?`)) return;
+  if (total < C && !confirm(`Pas plein : ${total} ${u} sur ${C} ${u}.\n\nLe mettre quand même au panier à ${fmt(prix)} FCFA ?`)) return;
   cart.push({ productId: p.id, name: p.name, basePrice: p.price, price: prix, qty: 1, wholesale: gros, compo: bar.compo.map((c) => ({ ...c })), barType: barTypeProduit(p), barContenance: C });
   barFermer();
   renderCart();
@@ -346,7 +363,8 @@ function barMettreAuPanier() {
 const BAR_TICKETS_KEY = "bsk_bar_tickets"; // { idVente: [texte | null, …] } (cet appareil, 300 dernières ventes)
 function barTexteCompo(l) {
   const rempli = l.compo.reduce((s, c) => s + c.ml, 0);
-  return l.compo.map((c) => `${c.ml} ml ${c.nom}`).join(" + ") + (l.barContenance && rempli < l.barContenance ? ` (${rempli}/${l.barContenance} ml)` : "");
+  const u = barU(l.barType);
+  return l.compo.map((c) => `${c.ml} ${u} ${c.nom}`).join(" + ") + (l.barContenance && rempli < l.barContenance ? ` (${rempli}/${l.barContenance} ${u})` : "");
 }
 function barNoterTicket(venteId, textes) {
   if (!textes.some(Boolean)) return;
@@ -368,8 +386,8 @@ function barVenteAvecCompo(sale) {
     if (!mv.length) return sale;
     const parProduit = {};
     mv.forEach((m) => {
-      const nomProduit = String(m.motif).replace(/^Vente( à crédit)? : /, "").replace(/ \(\d+ ml\)$/, "");
-      (parProduit[nomProduit] = parProduit[nomProduit] || []).push(`${Math.abs(Number(m.delta) || 0)} ml ${m.nom}`);
+      const nomProduit = String(m.motif).replace(/^Vente( à crédit)? : /, "").replace(/ \(\d+ (ml|g)\)$/, "");
+      (parProduit[nomProduit] = parProduit[nomProduit] || []).push(`${Math.abs(Number(m.delta) || 0)} ${barU(m.type)} ${m.nom}`);
     });
     // (plusieurs flacons du même produit : tout est indiqué sous le 1er)
     textes = sale.items.map((i) => {
@@ -387,7 +405,7 @@ function barVenteAvecCompo(sale) {
 function barApresVente(lignes, venteId, motifBase) {
   const mvts = [];
   lignes.forEach((l) => (l.compo || []).forEach((c) => {
-    mvts.push({ id: barId("MV"), ref: c.ref, op: "delta", ml: -Math.round(c.ml), motif: `${motifBase || "Vente"} : ${l.name}${l.barContenance ? ` (${l.barContenance} ml)` : ""}`, vente: String(venteId || "") });
+    mvts.push({ id: barId("MV"), ref: c.ref, op: "delta", ml: -Math.round(c.ml), motif: `${motifBase || "Vente"} : ${l.name}${l.barContenance ? ` (${l.barContenance} ${barU(l.barType)})` : ""}`, vente: String(venteId || "") });
   }));
   barMouvements(mvts);
 }
@@ -409,7 +427,7 @@ function barApresVente(lignes, venteId, motifBase) {
         const label = input.closest("label");
         if (label) { const br = label.nextElementSibling; label.remove(); if (br && br.tagName === "BR") br.remove(); }
         const btn = carte.querySelector("button");
-        if (btn) { btn.textContent = `${BAR_TYPES[t].ico} Composer le flacon (${barContenance(p)} ml)`; btn.removeAttribute("onclick"); btn.onclick = () => barOuvrir(p.id); }
+        if (btn) { btn.textContent = `${BAR_TYPES[t].ico} Composer (${barContenance(p)} ${barU(t)})`; btn.removeAttribute("onclick"); btn.onclick = () => barOuvrir(p.id); }
         carte.classList.add("bar-carte");
       });
     };
@@ -427,7 +445,7 @@ function barApresVente(lignes, venteId, motifBase) {
         const t = document.createElement("div");
         t.className = "bar-compo-panier";
         const rempli = l.compo.reduce((s, c) => s + c.ml, 0);
-        t.textContent = "↳ " + l.compo.map((c) => `${c.ml} ml ${c.nom}`).join(" + ") + (l.barContenance && rempli < l.barContenance ? ` (${rempli}/${l.barContenance} ml)` : "");
+        t.textContent = "↳ " + barTexteCompo(l);
         div.appendChild(t);
       });
     };
@@ -459,7 +477,33 @@ function barApresVente(lignes, venteId, motifBase) {
       catch (e) { console.warn("Ticket bar :", e); return avant.call(this, sale); }
     };
   }
-  // 5) onglet « Bar » et chargement
+  // 5) onglet « 🧴 Bar » dans Pro (même code que les autres sous-onglets)
+  if (typeof PRO_SOUS_ONGLETS !== "undefined" && !PRO_SOUS_ONGLETS.some((o) => o.view === "bar-parfum")) {
+    const i = PRO_SOUS_ONGLETS.findIndex((o) => o.view === "produits");
+    PRO_SOUS_ONGLETS.splice(i >= 0 ? i + 1 : PRO_SOUS_ONGLETS.length, 0, { view: "bar-parfum", label: "🧴 Bar" });
+  }
+  if (typeof showView === "function") {
+    const avantVue = showView;
+    window.showView = function (viewName) {
+      avantVue.apply(this, arguments);
+      if (viewName === "bar-parfum" && typeof applyViewLock === "function" && applyViewLock("bar-parfum")) barRendreVue();
+    };
+  }
+  if (typeof lockPro === "function") {
+    const avantLock = lockPro;
+    window.lockPro = function () { avantLock.apply(this, arguments); if (typeof applyViewLock === "function") applyViewLock("bar-parfum"); };
+  }
+  if (typeof updateNavBadges === "function") {
+    const avantBadges = updateNavBadges;
+    window.updateNavBadges = function () {
+      avantBadges.apply(this, arguments);
+      const n = bar.refs.filter((r) => r.actif && r.ml !== null && r.ml !== undefined && r.ml <= 0).length;
+      document.querySelectorAll('.pro-subnav button[data-sub="bar-parfum"]').forEach((b) => {
+        b.innerHTML = "🧴 Bar" + (n > 0 ? ` <span class="nav-badge">${n}</span>` : "");
+      });
+    };
+  }
+  // 6) chargement
   if (typeof fetchPerfumesFromSheet === "function") window.barAncienFetch = fetchPerfumesFromSheet;
   window.fetchPerfumesFromSheet = barCharger;
   window.renderPerfumeBar = barRendreVue;
@@ -483,7 +527,7 @@ function barVendu7j(refId) {
 
 function barRendreVue() {
   const box = document.getElementById("bar-content");
-  if (!box) return;
+  if (!box || (typeof isProUnlocked === "function" && !isProUnlocked())) return;
   if (box.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName) && box.dataset.rendu) return; // ne pas couper une saisie
   box.dataset.rendu = "1";
   if (bar.serveur === "absent") {
@@ -496,7 +540,7 @@ function barRendreVue() {
       : `<p class="help-text">⏳ Chargement des bouteilles…</p>`;
     return;
   }
-  const t = bar.type;
+  const t = bar.type, u = barU(t);
   const refs = barRefsType(t);
   const q = barNorm(bar.recherche);
   const attente = barLire(BAR_ATTENTE_KEY, []).length;
@@ -504,7 +548,7 @@ function barRendreVue() {
   const mesurees = refs.filter((r) => r.ml !== null && r.ml !== undefined);
   const total = mesurees.reduce((s, r) => s + r.ml, 0);
   const contenances = [...new Set((products || []).filter((p) => barTypeProduit(p) === t).map(barContenance))].sort((a, b) => b - a);
-  const flaconRef = contenances[0] || 50;
+  const flaconRef = contenances[0] || BAR_FORMAT_DEFAUT[t] || 50;
   const ruptures = refs.filter((r) => barNiveau(r)[0] === "out"), bientot = refs.filter((r) => barNiveau(r)[0] === "half");
   const liste = refs.filter((r) => !q || barNorm(r.nom).includes(q))
     .sort((a, b) => (a.ml === null) - (b.ml === null) || (a.ml ?? 0) - (b.ml ?? 0) || a.nom.localeCompare(b.nom, "fr"));
@@ -521,7 +565,7 @@ function barRendreVue() {
     ${attente ? `<p class="help-text">⏳ ${attente} mouvement(s) pas encore envoyé(s) à Google Sheets : ils partiront tout seuls. <button type="button" class="secondary-btn small-btn" onclick="barEnvoyer()">Réessayer</button></p>` : ""}
 
     <div class="dashboard-summary">
-      <div class="card"><div class="label">${BAR_TYPES[t].ico} ${BAR_TYPES[t].label} en stock</div><div class="value">${fmt(total)} ml</div><div class="sub">≈ ${fmt(Math.floor(total / flaconRef))} flacons de ${flaconRef} ml</div></div>
+      <div class="card"><div class="label">${BAR_TYPES[t].ico} ${BAR_TYPES[t].label} en stock</div><div class="value">${fmt(total)} ${u}</div><div class="sub">≈ ${fmt(Math.floor(total / flaconRef))} × ${flaconRef} ${u}</div></div>
       <div class="card"><div class="label">🟢 1L ou plus</div><div class="value">${compte("full", refs)}</div></div>
       <div class="card"><div class="label">🟠 Bientôt vide</div><div class="value">${compte("half", refs)}</div></div>
       <div class="card"><div class="label">🔴 En rupture</div><div class="value">${compte("out", refs)}</div></div>
@@ -530,22 +574,22 @@ function barRendreVue() {
 
     ${ruptures.length || bientot.length ? `<div class="perfume-alerts">
       <div class="alert-box out"><h3>🔴 En rupture (${ruptures.length})</h3><div>${ruptures.map((r) => `<span class="chip">${barEsc(r.nom)}</span>`).join("") || `<span class="help-text">Aucune rupture 👍</span>`}</div></div>
-      <div class="alert-box half"><h3>🟠 Bientôt vide (${bientot.length})</h3><div>${bientot.map((r) => `<span class="chip">${barEsc(r.nom)} <small>${fmt(r.ml)} ml</small></span>`).join("") || `<span class="help-text">Rien à signaler</span>`}</div></div>
+      <div class="alert-box half"><h3>🟠 Bientôt vide (${bientot.length})</h3><div>${bientot.map((r) => `<span class="chip">${barEsc(r.nom)} <small>${fmt(r.ml)} ${u}</small></span>`).join("") || `<span class="help-text">Rien à signaler</span>`}</div></div>
     </div>` : ""}
 
     <div class="bar-deux">
       <div class="payment-section">
         <h3>📦 Arrivage</h3>
-        <p class="help-text" style="margin-top:0;">Choisis la référence et les ml reçus : ils s'ajoutent à ce qu'il reste dans la bouteille.</p>
-        <label>Référence<select id="bar-arr-ref">${refs.slice().sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map((r) => `<option value="${barEsc(r.id)}">${barEsc(r.nom)}${r.ml === null ? " (pas mesurée)" : ` (${fmt(r.ml)} ml)`}</option>`).join("")}</select></label>
-        <label>ml reçus<input type="number" id="bar-arr-ml" min="1" step="50" inputmode="numeric" placeholder="Ex : 1000" /></label>
-        <div class="bar-ml-btns">${[500, 1000, 2000, 5000].map((x) => `<button type="button" onclick="document.getElementById('bar-arr-ml').value=${x}">${fmt(x)} ml</button>`).join("")}</div>
+        <p class="help-text" style="margin-top:0;">Choisis la référence et les ${u} reçus : ils s'ajoutent à ce qu'il reste dans la bouteille.</p>
+        <label>Référence<select id="bar-arr-ref">${refs.slice().sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map((r) => `<option value="${barEsc(r.id)}">${barEsc(r.nom)}${r.ml === null ? " (pas mesurée)" : ` (${fmt(r.ml)} ${u})`}</option>`).join("")}</select></label>
+        <label>${u} reçus<input type="number" id="bar-arr-ml" min="1" step="50" inputmode="numeric" placeholder="Ex : 1000" /></label>
+        <div class="bar-ml-btns">${[500, 1000, 2000, 5000].map((x) => `<button type="button" onclick="document.getElementById('bar-arr-ml').value=${x}">${fmt(x)} ${u}</button>`).join("")}</div>
         <button type="button" class="primary-btn" onclick="barArrivage()" ${refs.length ? "" : "disabled"}>➕ Ajouter l'arrivage</button>
       </div>
       <div class="payment-section">
         <h3>➕ Nouvelle référence (${BAR_TYPES[t].label.toLowerCase()})</h3>
         <label>Nom<input type="text" id="bar-new-nom" placeholder="Nom de la référence" /></label>
-        <label>ml dans la bouteille (facultatif)<input type="number" id="bar-new-ml" min="0" inputmode="numeric" placeholder="Ex : 1000" /></label>
+        <label>${u} dans la bouteille (facultatif)<input type="number" id="bar-new-ml" min="0" inputmode="numeric" placeholder="Ex : 1000" /></label>
         <button type="button" class="primary-btn" onclick="barNouvelleRef()">Ajouter</button>
       </div>
     </div>
@@ -556,34 +600,35 @@ function barRendreVue() {
 
     <h3>Historique des mouvements</h3>
     <div class="bar-histo">${histo.map((m) => `<div><span>${barEsc(new Date(m.date).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))} • ${barEsc(m.nom)} • ${barEsc(m.motif)}${m.attente ? " ⏳" : ""}</span>
-      <span class="${m.delta > 0 ? "plus" : m.delta < 0 ? "moins" : ""}">${m.delta === null || m.delta === undefined ? "comptage" : (m.delta > 0 ? "+" : "") + fmt(m.delta) + " ml"}${m.apres !== null && m.apres !== undefined ? ` → ${fmt(m.apres)} ml` : ""}</span></div>`).join("") || `<p class="help-text">Aucun mouvement pour l'instant.</p>`}</div>
+      <span class="${m.delta > 0 ? "plus" : m.delta < 0 ? "moins" : ""}">${m.delta === null || m.delta === undefined ? "comptage" : (m.delta > 0 ? "+" : "") + fmt(m.delta) + " " + u}${m.apres !== null && m.apres !== undefined ? ` → ${fmt(m.apres)} ${u}` : ""}</span></div>`).join("") || `<p class="help-text">Aucun mouvement pour l'instant.</p>`}</div>
 
     <details class="payment-section" style="margin-top:12px;">
       <summary>⚙️ Contenance des flacons</summary>
-      <p class="help-text">Lue dans le nom du produit (ex : « Bar à Parfum 10ml » → 10 ml), sinon 50 ml. Pour un autre format, crée le produit dans Pro → 📦 Produits (ex : « Bar à Musc 10ml »).</p>
+      <p class="help-text">Lue dans le nom du produit (ex : « Bar à Parfum 10ml » → 10 ml), sinon : parfum 50 ml, musc 30 ml, thiouraye 150 g. Pour un autre format, crée le produit dans Pro → 📦 Produits (ex : « Bar à Musc 10ml »).</p>
       ${(products || []).filter((p) => barTypeProduit(p)).map((p) => `<div class="bar-contenance"><span>${BAR_TYPES[barTypeProduit(p)].ico} ${barEsc(p.name)}</span>
-        <input type="number" min="1" value="${barContenance(p)}" onchange="barChangerContenance(${p.id}, this.value)" inputmode="numeric" /> ml</div>`).join("") || `<p class="help-text">Aucun produit « Bar à … » dans la caisse.</p>`}
+        <input type="number" min="1" value="${barContenance(p)}" onchange="barChangerContenance(${p.id}, this.value)" inputmode="numeric" /> ${barU(barTypeProduit(p))}</div>`).join("") || `<p class="help-text">Aucun produit « Bar à … » dans la caisse.</p>`}
     </details>
 
-    <p class="help-text" style="margin-top:12px;">Niveaux calculés tout seuls : 🟢 « 1L ou plus » à partir de 1 000 ml, 🟠 « 0,5L » en dessous, 🔴 « Rupture » à 0 ml.
+    <p class="help-text" style="margin-top:12px;">Niveaux calculés tout seuls : 🟢 « 1L ou plus » à partir de 1 000 ${u}, 🟠 « 0,5L » en dessous, 🔴 « Rupture » à 0. Une référence en rupture n'est pas proposée en caisse.
       « Encore pour… » = nombre de flacons qu'on peut encore faire avec cette référence seule.</p>`;
 }
 
 function barTableHtml(liste, contenances) {
+  const u = barU(bar.type);
   if (!liste.length) return `<div class="task-empty">Aucune référence${bar.recherche ? " trouvée" : ". Ajoute-en une ci-dessus"}.</div>`;
-  const C = contenances.length ? contenances : [50];
+  const C = contenances.length ? contenances : [BAR_FORMAT_DEFAUT[bar.type] || 50];
   return `<div class="table-wrapper"><table class="bar-table"><thead><tr><th>Référence</th><th>Reste</th><th>Niveau</th><th>Vendu (7 j)</th><th>Encore pour…</th><th></th></tr></thead><tbody>
     ${liste.map((r) => {
       const [k, lib] = barNiveau(r);
       const id = barEsc(r.id);
       return `<tr class="${k === "inconnu" ? "" : "perfume-" + k}">
         <td data-label="Référence"><strong>${barEsc(r.nom)}</strong></td>
-        <td data-label="Reste">${r.ml === null ? `<span class="help-text">❓ pas mesurée</span>` : `<div class="bar-bouteille"><div class="barre"><div style="width:${Math.min(100, r.ml / 20)}%;background:${barCouleur(r)}"></div></div><strong>${fmt(r.ml)} ml</strong></div>`}</td>
+        <td data-label="Reste">${r.ml === null ? `<span class="help-text">❓ pas mesurée</span>` : `<div class="bar-bouteille"><div class="barre"><div style="width:${Math.min(100, r.ml / 20)}%;background:${barCouleur(r)}"></div></div><strong>${fmt(r.ml)} ${u}</strong></div>`}</td>
         <td data-label="Niveau"><span class="bar-niv ${k}">${lib}</span></td>
-        <td data-label="Vendu (7 j)">${barVendu7j(r.id) ? fmt(barVendu7j(r.id)) + " ml" : "—"}</td>
-        <td data-label="Encore pour">${r.ml === null ? "—" : C.map((c) => `${fmt(Math.floor(r.ml / c))} × ${c} ml`).join("<br>")}</td>
+        <td data-label="Vendu (7 j)">${barVendu7j(r.id) ? fmt(barVendu7j(r.id)) + " " + u : "—"}</td>
+        <td data-label="Encore pour">${r.ml === null ? "—" : C.map((c) => `${fmt(Math.floor(r.ml / c))} × ${c} ${u}`).join("<br>")}</td>
         <td class="bar-actions">
-          <button type="button" class="secondary-btn small-btn" title="Comptage : ml qui restent vraiment" onclick="barComptage('${id}')">📏 Comptage</button>
+          <button type="button" class="secondary-btn small-btn" title="Comptage : ce qui reste vraiment" onclick="barComptage('${id}')">📏 Comptage</button>
           <button type="button" class="secondary-btn small-btn" title="Renommer" onclick="barRenommer('${id}')">✏️</button>
           <button type="button" class="small-btn del-row" title="Supprimer" onclick="barSupprimer('${id}')">🗑️</button>
         </td></tr>`;
@@ -606,22 +651,24 @@ function barArrivage() {
   const ml = Math.round(Number(document.getElementById("bar-arr-ml")?.value) || 0);
   const r = bar.refs.find((x) => x.id === id);
   if (!r) return alert("Choisis la référence.");
-  if (ml <= 0) return alert("Indique le nombre de ml reçus.");
+  const u = barU(r.type);
+  if (ml <= 0) return alert(`Indique le nombre de ${u} reçus.`);
   const avant = r.ml;
-  if (avant === null && !confirm(`${r.nom} n'a pas encore été mesurée : on considère qu'elle était vide (0 ml).\n\nAjouter ${fmt(ml)} ml ?\n(Si elle n'était pas vide, fais ensuite un 📏 Comptage.)`)) return;
+  if (avant === null && !confirm(`${r.nom} n'a pas encore été mesurée : on considère qu'elle était vide (0 ${u}).\n\nAjouter ${fmt(ml)} ${u} ?\n(Si elle n'était pas vide, fais ensuite un 📏 Comptage.)`)) return;
   barMouvements([{ id: barId("MV"), ref: r.id, op: "delta", ml, motif: "Arrivage" }]);
   document.activeElement?.blur?.();
   barRendreVue();
-  alert(`📦 ${r.nom} : ${fmt(avant || 0)} ml → ${fmt(r.ml)} ml`);
+  alert(`📦 ${r.nom} : ${fmt(avant || 0)} ${u} → ${fmt(r.ml)} ${u}`);
 }
 function barComptage(id) {
   const r = bar.refs.find((x) => x.id === id);
   if (!r) return;
-  const v = prompt(`📏 Comptage de « ${r.nom} »\n\nCombien de ml reste-t-il vraiment dans la bouteille ?`, r.ml === null ? "" : r.ml);
+  const u = barU(r.type);
+  const v = prompt(`📏 Comptage de « ${r.nom} »\n\nCombien de ${u} reste-t-il vraiment ?`, r.ml === null ? "" : r.ml);
   if (v === null || String(v).trim() === "") return;
   const ml = Math.round(Number(String(v).replace(",", ".")));
-  if (!(ml >= 0)) return alert("Nombre de ml invalide.");
-  barMouvements([{ id: barId("MV"), ref: r.id, op: "set", ml, motif: `Comptage (${r.ml === null ? "1re mesure" : `avant ${fmt(r.ml)} ml`})` }]);
+  if (!(ml >= 0)) return alert(`Nombre de ${u} invalide.`);
+  barMouvements([{ id: barId("MV"), ref: r.id, op: "set", ml, motif: `Comptage (${r.ml === null ? "1re mesure" : `avant ${fmt(r.ml)} ${u}`})` }]);
 }
 async function barRefAction(donnees) {
   try {

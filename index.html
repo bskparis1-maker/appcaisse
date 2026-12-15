@@ -27,7 +27,6 @@
       <button class="nav-pro" onclick="showView('b2b')">B2B 🏢 🔒</button>
       <button onclick="showView('clients')">Clients</button>
       <button onclick="showView('frais')">Frais</button>
-      <button onclick="showView('bar-parfum')">Bar</button>
       <button class="nav-pro" onclick="showView('pro')">Pro 🔒</button>
     </nav>
 
@@ -1045,9 +1044,21 @@
 
     <!-- ============ VUE BAR À PARFUM ============ -->
     <!-- ✅ 15/12 : bar au ml (parfum, musc, thiouraye) : contenu dessiné par bar.js -->
+    <!-- ✅ 15/12 : l'onglet Bar est dans Pro (code) -->
     <section id="view-bar-parfum" class="view hidden">
       <h2>Bar 🧴🌸🔥</h2>
-      <div id="bar-content"><p class="help-text">⏳ Chargement des bouteilles…</p></div>
+      <div id="lock-bar-parfum" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour voir le bar (bouteilles, arrivages).</p>
+        <form onsubmit="unlockView(event, 'bar-parfum')">
+          <input type="password" id="lock-bar-parfum-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-bar-parfum-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="bar-parfum-content" class="hidden">
+        <div id="bar-content"><p class="help-text">⏳ Chargement des bouteilles…</p></div>
+      </div>
     </section>
 
     <!-- ============ VUE BILAN (protégée par code) ============ -->
