@@ -55,6 +55,9 @@ function barTypeProduit(p) {
 // formats par défaut (15/12) : parfum 50 ml, musc 30 ml, thiouraye 150 g
 const BAR_FORMAT_DEFAUT = { parfum: 50, musc: 30, thiouraye: 150 };
 const barU = (type) => (type === "thiouraye" ? "g" : "ml");
+// ✅ 21/12 : jauge pleine (100 %) à : parfum 1 L, musc 250 ml, thiouraye 1 000 g
+const BAR_JAUGE_PLEINE = { parfum: 1000, musc: 250, thiouraye: 1000 };
+const barJauge = (r, q) => Math.max(0, Math.min(100, (Number(q) || 0) / (BAR_JAUGE_PLEINE[r && r.type] || 1000) * 100));
 const barEstRemplissage = (p) => barNorm(p && p.name).includes("remplissage");
 function barContenance(p) {
   const r = Number((bar.reglages.contenances || {})[p.id]);
@@ -278,7 +281,7 @@ function barDessinerRefs() {
     const d = barDispo(r);
     return `<button type="button" class="bar-ref ${bar.choisie === r.id ? "choisie" : ""}" onclick="barChoisir('${barEsc(r.id)}')">
       <strong>${barEsc(r.nom)}</strong><br><small>${d === Infinity ? "❓ pas mesurée" : fmt(d) + " " + u}</small>
-      <div class="mini"><div style="width:${d === Infinity ? 0 : Math.min(100, d / 20)}%;background:${barCouleur(r)}"></div></div></button>`;
+      <div class="mini"><div style="width:${d === Infinity ? 0 : barJauge(r, d)}%;background:${barCouleur(r)}"></div></div></button>`;
   }).join("") || `<p class="help-text">${q ? "Aucune référence trouvée." : "Aucune référence disponible."}</p>`;
   const info = document.getElementById("bar-refs-info");
   if (info) info.textContent = nbRupture ? `${nbRupture} référence(s) en rupture non affichée(s).` : "";
@@ -623,7 +626,7 @@ function barTableHtml(liste, contenances) {
       const id = barEsc(r.id);
       return `<tr class="${k === "inconnu" ? "" : "perfume-" + k}">
         <td data-label="Référence"><strong>${barEsc(r.nom)}</strong></td>
-        <td data-label="Reste">${r.ml === null ? `<span class="help-text">❓ pas mesurée</span>` : `<div class="bar-bouteille"><div class="barre"><div style="width:${Math.min(100, r.ml / 20)}%;background:${barCouleur(r)}"></div></div><strong>${fmt(r.ml)} ${u}</strong></div>`}</td>
+        <td data-label="Reste">${r.ml === null ? `<span class="help-text">❓ pas mesurée</span>` : `<div class="bar-bouteille"><div class="barre"><div style="width:${barJauge(r, r.ml)}%;background:${barCouleur(r)}"></div></div><strong>${fmt(r.ml)} ${u}</strong></div>`}</td>
         <td data-label="Niveau"><span class="bar-niv ${k}">${lib}</span></td>
         <td data-label="Vendu (7 j)">${barVendu7j(r.id) ? fmt(barVendu7j(r.id)) + " " + u : "—"}</td>
         <td data-label="Encore pour">${r.ml === null ? "—" : C.map((c) => `${fmt(Math.floor(r.ml / c))} × ${c} ${u}`).join("<br>")}</td>
