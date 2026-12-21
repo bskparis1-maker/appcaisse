@@ -686,13 +686,14 @@
               <input type="text" id="liv-client" list="liv-dl-clients" autocomplete="off" placeholder="Rempli tout seul si le client existe" />
             </label>
             <label>Adresse / quartier
-              <input type="text" id="liv-adresse" placeholder="Ex : Sacré-Cœur 3, villa 120" />
+              <input type="text" id="liv-adresse" list="liv-dl-quartiers" autocomplete="off" placeholder="Ex : Sacré-Cœur 3, villa 120" />
             </label>
             <label>Repère
               <input type="text" id="liv-repere" placeholder="Ex : à côté de la pharmacie" />
             </label>
           </div>
           <datalist id="liv-dl-clients"></datalist>
+          <datalist id="liv-dl-quartiers"></datalist> <!-- ✅ 21/12 : quartiers de Pro → Zones de livraison -->
           <div id="liv-client-info" class="liv-client-info hidden"></div>
 
           <h3>Produits *</h3>
@@ -701,6 +702,10 @@
 
           <div class="form-grid" style="margin-top:10px;">
             <div class="liv-qui-paie">
+              <label>Zone de livraison <!-- ✅ 21/12 : choisie toute seule d'après le quartier -->
+                <select id="liv-zone"><option value="">— Pas de zone : prix à la main —</option></select>
+              </label>
+              <div id="liv-zone-info" class="help-text" style="margin:-4px 0 6px;"></div>
               <label>Prix de la livraison (ce que touche le livreur, FCFA)
                 <input type="number" id="liv-prix" min="0" step="500" value="0" inputmode="numeric" />
               </label>
@@ -1048,6 +1053,23 @@
     <!-- ============ VUE BAR À PARFUM ============ -->
     <!-- ✅ 15/12 : bar au ml (parfum, musc, thiouraye) : contenu dessiné par bar.js -->
     <!-- ✅ 15/12 : l'onglet Bar est dans Pro (code) -->
+    <!-- ✅ 21/12 : PRO → ZONES DE LIVRAISON (zones.js) -->
+    <section id="view-zones-livraison" class="view hidden">
+      <h2>Zones de livraison 🛵</h2>
+      <div id="lock-zones-livraison" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour voir les zones et les prix de livraison.</p>
+        <form onsubmit="unlockView(event, 'zones-livraison')">
+          <input type="password" id="lock-zones-livraison-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-zones-livraison-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="zones-livraison-content" class="hidden">
+        <div id="zones-content"><p class="help-text">⏳ Chargement des zones…</p></div>
+      </div>
+    </section>
+
     <section id="view-bar-parfum" class="view hidden">
       <h2>Bar 🧴🌸🔥</h2>
       <div id="lock-bar-parfum" class="pro-lock hidden">
@@ -1446,6 +1468,7 @@
   <script src="acces.js"></script> <!-- ✅ 13/12 : écran de connexion (après app.js) -->
   <script src="bar.js"></script> <!-- ✅ 15/12 : bar au ml (après app.js) -->
   <script src="livraisons.js"></script>
+  <script src="zones.js"></script> <!-- ✅ 21/12 : zones de livraison (après livraisons.js) -->
   <script src="b2b.js"></script>
   <script src="promos.js"></script>
   <script src="live.js"></script>
