@@ -2884,6 +2884,10 @@ const RELANCE_CATS = {
     help: "Fiches incomplètes : nom manquant, date de naissance manquante (pas de -30 % d'anniversaire sans elle), numéro invalide ou doublon (même numéro sur 2 fiches). Complète-les avec ✏️ ou demande l'info par WhatsApp.",
     msg: "Bonjour {prenom} 👋\n\nC'est BSK ! Pour profiter de ta remise de -30 % le jour de ton anniversaire 🎂, peux-tu nous envoyer ta date de naissance (jour et mois) ?\n\nMerci et à très vite 💛"
   },
+  promo: {
+    help: "📢 Promo : toute la base de clients (un message par numéro, sauf ceux qui ont dit STOP). Écris ta promo ci-dessous, puis envoie le message client par client : chaque client contacté disparaît de la liste. « Nouvelle promo » remet tout le monde dans la liste.",
+    msg: "Bonjour {prenom} 👋🏽\n\n🔥 C'est la PROMO chez BSK PARFUMERIE !\n{promo}\n\nPasse nous voir à la boutique (Grand-Dakar, Garage Casamance) ou réponds à ce message : on te livre partout à Dakar 🛵\n\nÀ très vite 🧡\n(Réponds STOP si tu ne veux plus recevoir nos promos.)"
+  },
   jamais: {
     help: "Clients enregistrés qui n'ont encore rien acheté (contact pris, live, demande de prix…).",
     msg: "Bonjour {prenom} 👋\n\nC'est BSK ! Tu nous avais contactés, est-ce qu'on peut t'aider à choisir ton parfum ?\nNous livrons partout à Dakar 🛵\n\nÀ très vite 💛"
@@ -2891,6 +2895,7 @@ const RELANCE_CATS = {
 };
 
 let relanceCat = "tous";
+let relanceVoirFaits = false; // ✅ 21/12 : afficher aussi les clients déjà contactés
 
 // ✅ 08/12 : relances partagées entre tous les appareils (feuille « Relances » dans Google Sheets)
 // local = ce qui a été envoyé depuis cet appareil ; serveur = copie de Google Sheets (tous les appareils)
@@ -2983,6 +2988,7 @@ function resetRelanceMessage() {
 }
 
 function setRelanceCat(cat) {
+  relanceVoirFaits = false;
   // 🔒 09/12 : les catégories demandent le code (seule la liste « Tous » reste libre)
   if (cat !== "tous" && typeof messagesDeverrouilles === "function" && !messagesDeverrouilles()) {
     messagesDemanderCode().then((ok) => { if (ok) { relanceCat = cat; renderRelances(); } });
@@ -3062,7 +3068,18 @@ function computeRelanceLists() {
     .sort((a, b) => (a.inviteFaite - b.inviteFaite) || parTotal(a, b));
   const parrainage = all.filter((x) => x.parr.filleuls.length)
     .sort((a, b) => b.parr.dispo - a.parr.dispo || b.parr.filleuls.length - a.parr.filleuls.length || parTotal(a, b));
-  return { vip, dormant, nouveau, jamais, satisfaction, palier50, palier90, anniversaire, tous, all, champion, fidele, risque, perdu, rythme, completer, parrainage, parrainInvite };
+  // ✅ 21/12 : 📢 Promo : toute la base, un seul message par numéro, déjà envoyés pour CETTE promo en bas (masqués)
+  const camp = clientPromoCampagne();
+  const vusTel = new Set();
+  const promo = all.filter((x) => {
+    const k = clientPhoneKey(x.c.phone);
+    if (k.length < 9 || vusTel.has(k)) return false;
+    vusTel.add(k);
+    return true;
+  });
+  promo.forEach((x) => { x.promoFait = !!(camp && relances["promo:" + camp.id + ":" + x.c.id]); });
+  promo.sort((a, b) => (a.promoFait - b.promoFait) || parTotal(a, b));
+  return { vip, dormant, nouveau, jamais, satisfaction, palier50, palier90, anniversaire, tous, all, champion, fidele, risque, perdu, rythme, completer, parrainage, parrainInvite, promo };
 }
 
 function renderRelances() {
@@ -3123,12 +3140,24 @@ function renderRelances() {
   // ✅ 09/12 : les clients qui ont répondu STOP ne sont plus proposés dans les listes de relance
   const relSt = loadRelances();
   const estStop = (x) => (relSt["stop:" + x.c.id] || {}).cat === "stop";
-  const list = L[relanceCat].filter((x) => relanceCat === "tous" || relanceCat === "completer" || !estStop(x)).filter((x) => !term ||
+  // ✅ 21/12 : un client à qui le message de cette liste a été envoyé disparaît de la liste (bouton pour les revoir)
+  const masquerFaits = !["tous", "completer", "parrainage"].includes(relanceCat) && !relanceVoirFaits;
+  const estFaite = (x) => relanceCat === "promo" ? x.promoFait : relanceCat === "parrainInvite" ? x.inviteFaite : relanceCat === "satisfaction" ? x.enqueteFaite
+    : (relanceCat === "palier50" || relanceCat === "palier90") ? x.palierFait[relanceCat] : relanceCat === "anniversaire" ? x.annivFait
+    : x.relanceJours !== null && x.relanceJours < (relanceCat === "rythme" ? 7 : 30);
+  const base = L[relanceCat].filter((x) => relanceCat === "tous" || relanceCat === "completer" || !estStop(x));
+  const nbFaits = masquerFaits ? base.filter(estFaite).length : 0;
+  clientPromoRendre(L);
+  const list = base.filter((x) => !masquerFaits || !estFaite(x)).filter((x) => !term ||
     (x.c.name || "").toLowerCase().includes(term) ||
     (termTel.length >= 3 && clientPhoneKey(x.c.phone).includes(termTel)) ||
     (x.st.adresse || "").toLowerCase().includes(term));
+  const ligneFaits = nbFaits || relanceVoirFaits && !["tous", "completer", "parrainage"].includes(relanceCat)
+    ? `<tr class="relance-faits-ligne"><td colspan="7" class="help-text">${relanceVoirFaits
+        ? `👀 Les clients déjà contactés sont affichés (grisés). <button type="button" class="small-btn" onclick="relanceVoirFaits=false;renderRelances()">Les masquer</button>`
+        : `✅ ${fmt(nbFaits)} client(s) déjà contacté(s) masqué(s). <button type="button" class="small-btn" onclick="relanceVoirFaits=true;renderRelances()">Les afficher</button>`}</td></tr>` : "";
   if (!list.length) {
-    tbody.innerHTML = `<tr><td colspan="7">${term ? "Aucun client trouvé." : "Personne dans cette liste pour le moment 👍"}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7">${term ? "Aucun client trouvé." : nbFaits ? "🎉 Tout le monde dans cette liste a reçu le message." : "Personne dans cette liste pour le moment 👍"}</td></tr>` + ligneFaits;
     return;
   }
   if (verrou) list.sort((a, b) => String(a.c.name).localeCompare(String(b.c.name), "fr")); // pas de classement sans le code
@@ -3141,7 +3170,8 @@ function renderRelances() {
     const palier = relanceCat === "palier50" || relanceCat === "palier90";
     const anniv = relanceCat === "anniversaire";
     const invite = relanceCat === "parrainInvite";
-    const relance = invite ? (x.inviteFaite ? `<small class="text-pos">✅ parrainage présenté</small><br>` : "")
+    const relance = relanceCat === "promo" ? (x.promoFait ? `<small class="text-pos">✅ promo envoyée</small><br>` : "")
+      : invite ? (x.inviteFaite ? `<small class="text-pos">✅ parrainage présenté</small><br>` : "")
       : sat
       ? (x.enqueteFaite ? `<small class="text-pos">✅ enquête envoyée</small><br>` : "")
       : palier ? (x.palierFait[relanceCat] ? `<small class="text-pos">✅ message envoyé</small><br>` : "")
@@ -3149,8 +3179,7 @@ function renderRelances() {
       : x.relanceJours !== null
       ? `<small class="${x.relanceJours < 30 ? "text-pos" : "help-text"}">✅ relancé ${joursTexte(x.relanceJours)}</small><br>` : "";
     const wa = clientPhoneKey(c.phone).length >= 9;
-    const faite = invite ? x.inviteFaite : sat ? x.enqueteFaite : palier ? x.palierFait[relanceCat] : anniv ? x.annivFait
-      : x.relanceJours !== null && x.relanceJours < (relanceCat === "rythme" ? 7 : 30);
+    const faite = estFaite(x);
     return `<tr class="${faite ? "relance-faite" : ""}">
       <td>${rang}</td>
       <td><strong>${proEscape(c.name)}</strong>${isClientBirthdaySoon(c) ? " 🎂" : ""}${estStop(x) ? ` <span class="badge neg" title="A demandé à ne plus recevoir de messages">🚫 STOP</span>` : ""} ${verrou ? "" : `<span class="seg-badge seg-${x.seg.cle}" title="${proEscape(x.seg.aide)}">${x.seg.ico} ${x.seg.label}</span>`}<br><small>${proEscape(c.phone || "pas de numéro")}</small>${sat && st.derniersProduits.length ? `<br><small class="help-text">🛍️ ${proEscape(st.derniersProduits.join(", "))}</small>` : ""}
@@ -3170,7 +3199,7 @@ function renderRelances() {
         ${relanceCat === "completer" && x.doublons.length ? `<button class="small-btn" onclick="fusionnerClients('${c.id}')">🔗 Fusionner</button>` : ""}
         ${!wa ? `<small class="help-text">pas de numéro</small>` : msgOk ? `<button class="small-btn" onclick="relancerClient('${c.id}')">💬 WhatsApp</button>` : `<button class="small-btn" onclick="messagesDemanderCode()" title="Code demandé">🔒 WhatsApp</button>`}</td>
     </tr>`;
-  }).join("") + (list.length > max ? `<tr><td colspan="7" class="help-text">… et ${list.length - max} autres : utilise la recherche.</td></tr>` : "");
+  }).join("") + (list.length > max ? `<tr><td colspan="7" class="help-text">… et ${list.length - max} autres : utilise la recherche.</td></tr>` : "") + ligneFaits;
 }
 
 // Ouvre WhatsApp avec le message de la liste et note la relance (date) sur cet appareil
@@ -3182,7 +3211,15 @@ function relancerClient(clientId) {
   let prenom = String(c.name || "").trim().split(/\s+/)[0] || "";
   if (/^client$/i.test(prenom) || !/[^\W\d_]/.test(prenom)) prenom = ""; // « Client WhatsApp » → pas de prénom
   const st = getClientStats(c);
+  // ✅ 21/12 : promo → texte de la promo + garde-fou du nombre de messages par jour
+  const camp = relanceCat === "promo" ? clientPromoCampagne() : null;
+  if (relanceCat === "promo") {
+    if (!camp) { alert("Écris d'abord ta promo (cadre « 📢 Promo en cours ») puis « 🆕 Lancer cette promo »."); return; }
+    const nAuj = clientPromoEnvoyesAuj(camp);
+    if (nAuj >= CLIENT_PROMO_MAX_JOUR && !confirm(`Tu as déjà envoyé ${nAuj} messages promo aujourd'hui.\n\nWhatsApp peut bloquer un compte qui envoie trop de messages à la suite. Il vaut mieux continuer demain.\n\nEnvoyer quand même ?`)) return;
+  }
   const msg = (getRelanceMessage(relanceCat).trim() + "\n\n" + RAPPEL_COMPTE_CLIENT)
+    .replace(/\{promo\}/g, camp ? camp.texte : "")
     .replace(/\{prenom\}/g, prenom)
     .replace(/\{produit\}/g, st.produitFavori || "parfum")
     .replace(/\{filleul\}/g, (() => { const f = parrainageInfo(c.id).filleuls.filter((y) => y.aAchete).pop() || parrainageInfo(c.id).filleuls.slice(-1)[0]; return f ? String(f.name).trim().split(/\s+/)[0] : "ton amie"; })())
@@ -3197,8 +3234,77 @@ function relancerClient(clientId) {
   if (relanceCat === "satisfaction") e.push({ cle: "sat:" + String(c.id), at, cat: relanceCat });
   if (["palier50", "palier90", "anniversaire"].includes(relanceCat)) e.push({ cle: relanceCat + ":" + String(c.id), at, cat: relanceCat });
   if (relanceCat === "parrainInvite") e.push({ cle: "parrinvit:" + String(c.id), at, cat: relanceCat }); // envoyé une seule fois
+  if (relanceCat === "promo" && camp) e.push({ cle: "promo:" + camp.id + ":" + String(c.id), at, cat: relanceCat }); // ✅ 21/12 : une fois par promo
   noterRelances(e); // ✅ visible sur tous les appareils
   renderRelances();
+}
+
+// =====================================================================
+// ✅ 21/12 : 📢 PROMO : message à toute la base de clients
+// =====================================================================
+// La promo en cours est partagée entre les appareils (feuille « Relances », clé « promo:campagne », cat = JSON {id, texte, date}).
+// Chaque envoi est noté « promo:<id promo>:<id client> » : le client disparaît de la liste jusqu'à la prochaine promo.
+const CLIENT_PROMO_MAX_JOUR = 50; // au-delà : avertissement (protection du compte WhatsApp)
+function clientPromoCampagne() {
+  try { const c = JSON.parse((loadRelances()["promo:campagne"] || {}).cat || "null"); return c && c.id ? c : null; } catch (e) { return null; }
+}
+function clientPromoEnvoyesAuj(camp) {
+  if (!camp) return 0;
+  const auj = todayLocalStr(), pre = "promo:" + camp.id + ":";
+  return Object.entries(loadRelances()).filter(([k, v]) => k.startsWith(pre) && toLocalDateStr(new Date(v.at)) === auj).length;
+}
+function clientPromoEnregistrer(nouvelle) {
+  if (typeof messagesDeverrouilles === "function" && !messagesDeverrouilles()) { messagesDemanderCode(); return; }
+  const texte = (document.getElementById("promo-texte")?.value || "").trim();
+  if (!texte) return alert("Écris la promo (ex : -20 % sur toutes les brumes jusqu'à dimanche).");
+  const avant = clientPromoCampagne();
+  if (nouvelle && avant && !confirm("Lancer une NOUVELLE promo ?\n\nTous les clients reviennent dans la liste, même ceux qui ont reçu la promo précédente.")) return;
+  const camp = { id: nouvelle || !avant ? "P" + Date.now().toString(36).toUpperCase() : avant.id, texte, date: nouvelle || !avant ? todayLocalStr() : avant.date };
+  noterRelances([{ cle: "promo:campagne", at: new Date().toISOString(), cat: JSON.stringify(camp) }]);
+  document.activeElement?.blur?.();
+  renderRelances();
+}
+async function clientPromoCopierNumeros(debut, fin) {
+  const L = computeRelanceLists().promo;
+  const relSt = loadRelances();
+  const nums = L.filter((x) => (relSt["stop:" + x.c.id] || {}).cat !== "stop").slice(debut, fin).map((x) => "+221" + clientPhoneKey(x.c.phone));
+  const txt = nums.join("\n");
+  try { await navigator.clipboard.writeText(txt); alert(`✅ ${nums.length} numéros copiés (clients ${debut + 1} à ${debut + nums.length}).`); }
+  catch (e) { prompt("Copie ces numéros :", txt); }
+}
+function clientPromoRendre(L) {
+  const box = document.getElementById("relance-promo");
+  if (!box) return;
+  const ouvert = relanceCat === "promo" && (typeof messagesDeverrouilles !== "function" || messagesDeverrouilles());
+  box.classList.toggle("hidden", !ouvert);
+  if (!ouvert) return;
+  if (box.contains(document.activeElement) && /TEXTAREA|INPUT/.test(document.activeElement.tagName)) return; // ne pas couper la saisie
+  const camp = clientPromoCampagne();
+  const relSt = loadRelances();
+  const liste = L.promo.filter((x) => (relSt["stop:" + x.c.id] || {}).cat !== "stop");
+  const faits = liste.filter((x) => x.promoFait).length;
+  const pct = liste.length ? Math.round((faits / liste.length) * 100) : 0;
+  const auj = clientPromoEnvoyesAuj(camp);
+  const paquets = [];
+  for (let i = 0; i < liste.length; i += 256) paquets.push([i, Math.min(liste.length, i + 256)]);
+  box.innerHTML = `
+    <h4 style="margin:0 0 6px;">📢 Promo en cours</h4>
+    <textarea id="promo-texte" rows="2" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid #d1d5db;font-family:inherit;font-size:14px;" placeholder="Ex : -20 % sur toutes les brumes jusqu'à dimanche 🎁">${proEscape(camp ? camp.texte : "")}</textarea>
+    <div class="cash-actions" style="margin-top:6px;">
+      ${camp ? `<button type="button" class="secondary-btn small-btn" onclick="clientPromoEnregistrer(false)">💾 Corriger le texte</button>` : ""}
+      <button type="button" class="primary-btn small-btn" onclick="clientPromoEnregistrer(true)">🆕 ${camp ? "Nouvelle promo (tout le monde revient dans la liste)" : "Lancer cette promo"}</button>
+    </div>
+    ${camp ? `<p class="help-text" style="margin:8px 0 4px;">Promo du ${proEscape(new Date(camp.date + "T12:00:00").toLocaleDateString("fr-FR"))} : envoyée à <strong>${fmt(faits)} / ${fmt(liste.length)}</strong> clients • aujourd'hui : <strong class="${auj >= CLIENT_PROMO_MAX_JOUR ? "text-neg" : ""}">${auj}</strong> / ${CLIENT_PROMO_MAX_JOUR} conseillés</p>
+      <div class="agent-progress"><div style="width:${pct}%"></div></div>` : `<p class="help-text" style="margin:8px 0 0;">Écris la promo puis « Lancer cette promo » : elle s'ajoute au message (mot {promo}).</p>`}
+    <details style="margin-top:8px;">
+      <summary class="help-text" style="cursor:pointer;">🛡️ Envoyer à beaucoup de clients sans risque pour WhatsApp</summary>
+      <ul class="help-text" style="margin:6px 0;">
+        <li><strong>${CLIENT_PROMO_MAX_JOUR} messages par jour maximum</strong> un par un : WhatsApp peut bloquer un compte qui envoie le même message à beaucoup de monde d'un coup. Continue les jours suivants : la liste garde ta progression.</li>
+        <li>Le message finit par « Réponds STOP… » : ceux qui répondent STOP, note-les dans l'agent du jour (🚫 STOP), ils ne recevront plus rien.</li>
+        <li><strong>Plus rapide : liste de diffusion WhatsApp Business</strong> (256 numéros max par liste). Copie les numéros ci-dessous, crée la liste dans WhatsApp, colle le message. Seuls les clients qui ont enregistré ton numéro la reçoivent.
+          <div class="cash-actions" style="margin-top:6px;">${paquets.map(([a, b]) => `<button type="button" class="secondary-btn small-btn" onclick="clientPromoCopierNumeros(${a}, ${b})">📋 Numéros ${a + 1} à ${b}</button>`).join("")}</div></li>
+      </ul>
+    </details>`;
 }
 
 function renderBirthdaySection() {

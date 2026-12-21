@@ -266,6 +266,7 @@
           <button class="secondary-btn relance-btn" data-cat="dormant" onclick="setRelanceCat('dormant')">😴 Pas commandé depuis 2 mois</button>
           <button class="secondary-btn relance-btn" data-cat="nouveau" onclick="setRelanceCat('nouveau')">🌱 Nouveaux à fidéliser</button>
           <button class="secondary-btn relance-btn" data-cat="jamais" onclick="setRelanceCat('jamais')">💤 Jamais acheté</button>
+          <button class="secondary-btn relance-btn" data-cat="promo" onclick="setRelanceCat('promo')">📢 Promo</button>
           <button class="secondary-btn relance-btn" data-cat="satisfaction" onclick="setRelanceCat('satisfaction')">⭐ Enquête de satisfaction</button>
           <button class="secondary-btn relance-btn" data-cat="palier50" onclick="setRelanceCat('palier50')">💰 Cap des 50 000 F</button>
           <button class="secondary-btn relance-btn" data-cat="palier90" onclick="setRelanceCat('palier90')">🔥 Cap des 90 000 F</button>
@@ -276,6 +277,8 @@
           <button class="secondary-btn relance-btn" data-cat="completer" onclick="setRelanceCat('completer')">🧹 Fiches à compléter</button>
         </div>
         <p id="relance-help" class="help-text"></p>
+        <!-- ✅ 21/12 : promo à toute la base (app.js → promoRendre) -->
+        <div id="relance-promo" class="payment-section hidden" style="margin:8px 0;"></div>
 
         <details class="relance-msg">
           <summary>✏️ Message WhatsApp de cette liste (modifiable)</summary>
