@@ -349,57 +349,89 @@ function zonesRendre() {
   }
 }
 
-// ---------- Formulaire Livraisons ----------
+// ---------- Formulaire Livraisons (22/12 : on choisit le QUARTIER, la zone suit) ----------
 let zonesSilence = false; // pendant « Modifier une commande » : on ne touche pas au prix enregistré
-let zonesDernier = "";    // dernier quartier reconnu : le prix n'est remis que si le quartier change
+let zonesDernier = "";    // dernier quartier choisi : le prix n'est remis que si le quartier change
+const ZONES_AUTRE = "__autre__";
 
+// Menu « Quartier » : quartiers groupés par zone (avec le prix), puis ceux sans zone
 function zonesMajFormLivraison() {
   const dl = document.getElementById("liv-dl-quartiers");
-  if (dl) {
-    dl.innerHTML = zonesTousQuartiers().map((q) => {
-      const z = zonesParId(q.zone);
-      return `<option value="${zEsc(q.nom)}">${z ? `${zEsc(z.nom)} · ${zFmt(z.prix)} F` : zEsc(q.secteur)}</option>`;
-    }).join("");
-  }
-  const sel = document.getElementById("liv-zone");
-  if (sel) {
-    const v = sel.value;
-    sel.innerHTML = `<option value="">— Pas de zone : prix à la main —</option>` +
-      zonesCfg.zones.map((z) => `<option value="${zEsc(z.id)}">${zEsc(z.nom)} · ${zFmt(z.prix)} F</option>`).join("");
-    sel.value = zonesParId(v) ? v : "";
-    zonesInfo();
-  }
+  if (dl) dl.innerHTML = zonesTousQuartiers().map((q) => `<option value="${zEsc(q.nom)}"></option>`).join("");
+  const sel = document.getElementById("liv-quartier");
+  if (!sel) return;
+  const v = sel.value;
+  const tri = (a, b) => a.nom.localeCompare(b.nom, "fr");
+  const tous = zonesTousQuartiers();
+  let html = `<option value="">— Choisis le quartier —</option>`;
+  zonesCfg.zones.forEach((z) => {
+    const liste = tous.filter((q) => q.zone === z.id).sort(tri);
+    if (liste.length) html += `<optgroup label="${zEsc(z.nom)} · ${zFmt(z.prix)} F">${liste.map((q) => `<option value="${zEsc(q.nom)}">${zEsc(q.nom)}</option>`).join("")}</optgroup>`;
+  });
+  const sans = tous.filter((q) => !zonesParId(q.zone)).sort(tri);
+  if (sans.length) html += `<optgroup label="Sans zone (prix à la main)">${sans.map((q) => `<option value="${zEsc(q.nom)}">${zEsc(q.nom)}</option>`).join("")}</optgroup>`;
+  html += `<option value="${ZONES_AUTRE}">✏️ Autre quartier (pas dans la liste)</option>`;
+  sel.innerHTML = html;
+  sel.value = [...sel.options].some((o) => o.value === v) ? v : "";
+  zonesInfo();
 }
 
-function zonesInfo(texte) {
+function zonesInfo() {
   const el = document.getElementById("liv-zone-info");
   if (!el) return;
-  if (texte !== undefined) { el.innerHTML = texte; return; }
-  const adr = (document.getElementById("liv-adresse") || {}).value || "";
-  const q = zonesTrouverQuartier(adr);
-  const z = zonesParId((document.getElementById("liv-zone") || {}).value);
-  if (!adr.trim()) el.innerHTML = zonesCfg.zones.length ? "Tape le quartier : la zone et le prix se mettent tout seuls." : "";
-  else if (q && zonesParId(q.zone)) el.innerHTML = `📍 ${zEsc(q.nom)} → <strong>${zEsc(zonesParId(q.zone).nom)}</strong> · ${zFmt(zonesParId(q.zone).prix)} F`;
-  else if (q) el.innerHTML = `📍 ${zEsc(q.nom)} n'est dans aucune zone : choisis la zone ou tape le prix à la main.`;
-  else el.innerHTML = z ? "" : "🆕 Quartier pas encore enregistré : tape le prix à la main (ou ajoute-le dans Pro → 🛵 Zones de livraison).";
+  const sel = document.getElementById("liv-quartier");
+  const v = sel ? sel.value : "";
+  const q = v && v !== ZONES_AUTRE ? zonesTousQuartiers().find((x) => x.nom === v) : null;
+  const z = q ? zonesParId(q.zone) : null;
+  if (z) el.innerHTML = `📍 Zone : <strong>${zEsc(z.nom)}</strong> · ${zFmt(z.prix)} F`;
+  else if (q) el.innerHTML = `📍 ${zEsc(q.nom)} n'est dans aucune zone : tape le prix à la main (ou range-le dans Pro → 🛵 Zones de livraison).`;
+  else if (v === ZONES_AUTRE) el.innerHTML = "✏️ Tape le quartier dans l'adresse et le prix de la livraison à la main.";
+  else el.innerHTML = zonesCfg.zones.length ? "Choisis le quartier : la zone et le prix se mettent tout seuls." : "";
 }
 
-// adresse tapée → zone + prix
+// quartier choisi dans le menu → zone + prix, et le quartier en tête de l'adresse
+function zonesQuartierChoisi() {
+  const sel = document.getElementById("liv-quartier");
+  const adr = document.getElementById("liv-adresse");
+  if (!sel) return;
+  const v = sel.value;
+  if (v === ZONES_AUTRE) {
+    if (adr) { const ancien = zonesTrouverQuartier(adr.value); if (ancien) adr.value = adr.value.split(",").slice(1).join(",").trim(); adr.focus(); }
+    zonesDernier = "";
+    zonesInfo();
+    return;
+  }
+  const q = zonesTousQuartiers().find((x) => x.nom === v);
+  if (adr) {
+    // « Golf Sud, villa 3 » → on remplace l'ancien quartier, on garde les précisions
+    const ancien = zonesTrouverQuartier(adr.value);
+    const reste = ancien ? adr.value.split(",").slice(1).join(",").trim() : adr.value.trim();
+    adr.value = q ? q.nom + (reste ? ", " + reste : ", ") : reste;
+  }
+  const z = q ? zonesParId(q.zone) : null;
+  if (z && !zonesSilence) zonesMettrePrix(z.prix);
+  zonesDernier = q ? q.nom : "";
+  zonesInfo();
+}
+
+// adresse tapée ou remplie toute seule → le menu suit (si le quartier est connu)
 function zonesDetecter(remplirPrix) {
   const adrEl = document.getElementById("liv-adresse");
-  const sel = document.getElementById("liv-zone");
+  const sel = document.getElementById("liv-quartier");
   if (!adrEl || !sel) return;
   const q = zonesTrouverQuartier(adrEl.value);
-  const z = q ? zonesParId(q.zone) : null;
-  const cle = q ? q.nom + "|" + (z ? z.id : "") : "";
-  if (z) {
-    sel.value = z.id;
-    // prix remis seulement quand le quartier change (un prix tapé à la main n'est pas écrasé en complétant l'adresse)
-    if (remplirPrix && cle !== zonesDernier) zonesMettrePrix(z.prix);
-  } else if (q || adrEl.value.trim()) {
-    sel.value = ""; // quartier sans zone ou inconnu : prix à la main
+  if (q) {
+    sel.value = q.nom;
+    const z = zonesParId(q.zone);
+    if (z && remplirPrix && q.nom !== zonesDernier) zonesMettrePrix(z.prix);
+    zonesDernier = q.nom;
+  } else if (adrEl.value.trim() && sel.value !== ZONES_AUTRE) {
+    sel.value = ZONES_AUTRE; // quartier pas dans la liste : prix à la main
+    zonesDernier = "";
+  } else if (!adrEl.value.trim() && sel.value !== ZONES_AUTRE) {
+    sel.value = "";
+    zonesDernier = "";
   }
-  zonesDernier = cle;
   zonesInfo();
 }
 
@@ -412,12 +444,6 @@ function zonesMettrePrix(prix) {
   const part = document.getElementById("liv-part-client");
   if (pay && part && pay.value === "partage" && (!Number(part.value) || Number(part.value) >= prix)) part.value = Math.round(prix / 2 / 100) * 100;
   if (typeof livCalculer === "function") livCalculer();
-}
-
-function zonesZoneChoisie() {
-  const z = zonesParId(document.getElementById("liv-zone").value);
-  if (z) zonesMettrePrix(z.prix);
-  zonesInfo();
 }
 
 // ---------- Branchements (sans modifier app.js ni livraisons.js) ----------
@@ -445,7 +471,7 @@ function zonesZoneChoisie() {
     const avant = livViderForm;
     window.livViderForm = function () {
       const r = avant.apply(this, arguments);
-      const sel = document.getElementById("liv-zone");
+      const sel = document.getElementById("liv-quartier");
       if (sel) sel.value = "";
       zonesDernier = "";
       zonesInfo();
@@ -480,6 +506,6 @@ document.addEventListener("DOMContentLoaded", () => {
     // en tapant : on montre la zone ; quand un quartier connu est choisi/validé : on met le prix
     adr.addEventListener("input", () => { if (!zonesSilence) zonesDetecter(true); });
   }
-  document.getElementById("liv-zone")?.addEventListener("change", zonesZoneChoisie);
+  document.getElementById("liv-quartier")?.addEventListener("change", zonesQuartierChoisi);
   zonesCharger();
 });

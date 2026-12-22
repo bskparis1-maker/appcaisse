@@ -685,7 +685,10 @@
             <label>Nom du client *
               <input type="text" id="liv-client" list="liv-dl-clients" autocomplete="off" placeholder="Rempli tout seul si le client existe" />
             </label>
-            <label>Adresse / quartier
+            <label>Quartier <!-- ✅ 22/12 : le quartier choisi donne la zone et le prix -->
+              <select id="liv-quartier"><option value="">— Choisis le quartier —</option></select>
+            </label>
+            <label>Adresse (quartier, villa, rue…)
               <input type="text" id="liv-adresse" list="liv-dl-quartiers" autocomplete="off" placeholder="Ex : Sacré-Cœur 3, villa 120" />
             </label>
             <label>Repère
@@ -702,9 +705,6 @@
 
           <div class="form-grid" style="margin-top:10px;">
             <div class="liv-qui-paie">
-              <label>Zone de livraison <!-- ✅ 21/12 : choisie toute seule d'après le quartier -->
-                <select id="liv-zone"><option value="">— Pas de zone : prix à la main —</option></select>
-              </label>
               <div id="liv-zone-info" class="help-text" style="margin:-4px 0 6px;"></div>
               <label>Prix de la livraison (ce que touche le livreur, FCFA)
                 <input type="number" id="liv-prix" min="0" step="500" value="0" inputmode="numeric" />
