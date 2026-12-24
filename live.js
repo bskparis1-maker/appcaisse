@@ -1,28 +1,22 @@
 // =====================================================================
 // ================== LIVE TIKTOK (onglet « Live 🎥 ») ==================
 // =====================================================================
-// • Un live = une soirée (lundi → samedi, 19h → 22h), avec une liveuse principale et une assistante
+// • Un live = une soirée (lundi → samedi, 19h → 22h), avec UNE liveuse (✅ 24/12 : plus d'assistante)
 // • « ▶️ Démarrer le live » / « ⏹️ Terminer le live » (likes, un gagnant par palier de 20K, parfums offerts)
 // • Les ventes du live NE sont PAS saisies à la main : ce sont les vraies ventes
 //     – en caisse : case « 🎥 Vente du live » (visible seulement pendant un live)
 //     – en livraison : source « Live » + choix du live → comptée quand la commande est « Livrée »
 //     – un remboursement d'une vente du live est retiré du total du live
-// • Primes : par mois, X FCFA par million vendu pendant les lives, partagés principale / assistante
+// • ✅ 24/12 : la prime live se règle dans Pro → 🎯 Primes (primes.js) ; ici : « 📊 Bilan » des lives
 // • Données : feuilles « Lives » et « Live_Reglages » du Google Sheets de la caisse (actions « live_… »)
 
 const LIVE_CACHE_KEY = "bsk_live_cache";
 const LIVE_DEFAUTS = {
   salairePrincipale: 70000,
-  salaireAssistante: 30000,
-  primeParMillion: 50000,
-  partPrincipale: 70,      // % de la prime pour la principale (le reste pour l'assistante)
   objectifLikes: 20000
 };
 const LIVE_REGLAGES_LABELS = {
-  salairePrincipale: "Salaire de la principale (FCFA / mois)",
-  salaireAssistante: "Salaire de l'assistante (FCFA / mois)",
-  primeParMillion: "Prime par million vendu (FCFA, à partager)",
-  partPrincipale: "Part de la prime pour la principale (%)",
+  salairePrincipale: "Salaire de la liveuse (FCFA / mois)",
   objectifLikes: "Palier de likes pour un tirage au sort (20 000 = un gagnant à 20K, 40K, 60K…)"
 };
 
@@ -300,18 +294,15 @@ function liveRendreSoir() {
       <h3 style="margin-top:0;">🎥 Live du ${proEscape(liveJour(auj))}${l ? ` <small class="help-text">• ${proEscape(l["ID"])}</small>` : ""}</h3>
       ${dimanche ? `<p class="help-text" style="margin-top:0;"><strong>Aujourd'hui c'est dimanche : pas de live prévu.</strong></p>` : ""}
       <div class="form-grid">
-        <label>🎤 Liveuse principale *
+        <label>🎤 Liveuse *
           <input type="text" id="live-principale" data-live="${proEscape(dl)}" list="live-dl-principale" value="${proEscape(valPrincipale)}" autocomplete="off" />
         </label>
-        <label>🤝 Assistante
-          <input type="text" id="live-assistante" data-live="${proEscape(dl)}" list="live-dl-assistante" value="${proEscape(valAssistante)}" autocomplete="off" />
-        </label>
+        <input type="hidden" id="live-assistante" data-live="${proEscape(dl)}" value="" />
         <label>❤️ Likes
           <input type="number" id="live-likes" data-live="${proEscape(dl)}" min="0" inputmode="numeric" value="${proEscape(valLikes)}" placeholder="Ex : 43000" />
         </label>
       </div>
       <datalist id="live-dl-principale">${noms("Principale").map((n) => `<option value="${proEscape(n)}">`).join("")}</datalist>
-      <datalist id="live-dl-assistante">${noms("Assistante").map((n) => `<option value="${proEscape(n)}">`).join("")}</datalist>
       <div class="cash-actions" style="margin-top:8px;">
         <button class="primary-btn" id="live-btn-enreg" onclick="liveEnregistrerSoir()">💾 Enregistrer</button>
         <button class="primary-btn" onclick="liveAction('commande')">➕ Commande du live</button>
@@ -325,7 +316,7 @@ function liveRendreSoir() {
         ${liveCard("Commandes prises", fmt(st.nbCommandes), st.nbAttente ? `${st.nbAttente} pas encore livrée(s) : ${fmt(st.montantAttente)} F` : "")}
         ${liveCard("Ventes caisse du live", fmt(st.caCaisse) + " F", `${st.nbCaisse} vente(s)`)}
         ${liveCard("Livraisons livrées", fmt(st.caLivraisons) + " F", `${st.nbLivrees} commande(s)`)}
-        ${liveCard("Total encaissé du live", fmt(st.ca) + " F", "compte pour les primes")}
+        ${liveCard("Total encaissé du live", fmt(st.ca) + " F", "compte pour la prime live")}
       </div>
       ${liveBlocGagnantsEnDirect(l)}` : `<p class="help-text">Le live du jour sera créé automatiquement dès que tu enregistres ou que tu utilises un bouton.</p>`}`;
   if (["live-principale", "live-assistante", "live-likes"].includes(focus)) document.getElementById(focus)?.focus();
@@ -345,7 +336,7 @@ async function liveAssurerDuJour() {
   const assistante = ($("live-assistante")?.value || "").trim().replace(/\s+/g, " ");
   let l = liveDuJour();
   if (l) return l;
-  if (!principale) { alert("Indique le nom de la liveuse principale."); $("live-principale")?.focus(); return null; }
+  if (!principale) { alert("Indique le nom de la liveuse."); $("live-principale")?.focus(); return null; }
   if (liveCreation) return liveCreation;
   liveCreation = (async () => {
     const auj = todayLocalStr();
@@ -375,7 +366,7 @@ async function liveEnregistrerSoir() {
     Assistante: $("live-assistante").value.trim().replace(/\s+/g, " "),
     Likes: $("live-likes").value.trim()
   };
-  if (!champs.Principale) return alert("Indique le nom de la liveuse principale.");
+  if (!champs.Principale) return alert("Indique le nom de la liveuse.");
   if (btn) { btn.disabled = true; btn.textContent = "⏳ Enregistrement…"; }
   try {
     const l = await liveAssurerDuJour();
@@ -424,7 +415,7 @@ function liveBlocGagnantsEnDirect(l) {
 async function liveDemarrer() {
   const principale = document.getElementById("live-principale").value.trim().replace(/\s+/g, " ");
   const assistante = document.getElementById("live-assistante").value.trim().replace(/\s+/g, " ");
-  if (!principale) return alert("Indique le nom de la liveuse principale.");
+  if (!principale) return alert("Indique le nom de la liveuse.");
   const btn = document.getElementById("live-btn-demarrer");
   btn.disabled = true;
   btn.textContent = "⏳ Démarrage…";
@@ -479,10 +470,9 @@ function liveOuvrirFin(id, pendant = false) {
     <h3 style="margin-top:0;">${pendant ? "🏆 Gagnants du live" : termine ? "✏️ Résultat du live" : "⏹️ Terminer le live"} ${proEscape(l["ID"])}</h3>
     ${pendant ? `<p class="liv-client-info existe" style="margin:0 0 6px;">🔴 Le live continue : tu peux noter les likes du moment et le gagnant tout de suite. Tu pourras en ajouter d'autres plus tard.</p>` : ""}
     <p class="help-text">${proEscape(liveJour(l["Date"]))} • début ${liveHeure(l["Début"])}${termine && l["Fin"] ? " • fin " + liveHeure(l["Fin"]) : ""}</p>
-    <label>🎤 Liveuse principale</label>
+    <label>🎤 Liveuse</label>
     <input type="text" id="lf-principale" value="${proEscape(l["Principale"])}" />
-    <label>🤝 Assistante</label>
-    <input type="text" id="lf-assistante" value="${proEscape(l["Assistante"])}" />
+    <input type="hidden" id="lf-assistante" value="${proEscape(l["Assistante"])}" />
     <label>❤️ ${pendant ? "Likes en ce moment" : "Likes atteints"}</label>
     <input type="number" id="lf-likes" min="0" inputmode="numeric" value="${proEscape(l["Likes"])}" placeholder="Ex : 43000" />
     <div id="lf-objectif" class="liv-client-info"></div>
@@ -564,7 +554,7 @@ async function liveValiderFin(id, box, pendant = false) {
   const likes = likesTxt === "" ? "" : Math.max(0, Math.round(liveNum(likesTxt)));
   const nbPaliers = liveNbPaliers(likes);
   const principale = $("lf-principale").value.trim();
-  if (!principale) return err("Nom de la liveuse principale obligatoire.");
+  if (!principale) return err("Nom de la liveuse obligatoire.");
 
   // lecture des gagnants
   const nouveauxCadeaux = [];
@@ -763,18 +753,14 @@ function liveCalculMois(mois) {
   const ca = parLive.reduce((s, x) => s + x.st.ca, 0);
   const cout = parLive.reduce((s, x) => s + x.st.cout, 0);
   const attente = parLive.reduce((s, x) => s + x.st.montantAttente, 0);
-  const millions = Math.max(0, Math.floor(ca / 1000000));
-  const prime = millions * liveR("primeParMillion");
-  const part = Math.min(100, Math.max(0, liveR("partPrincipale")));
-  const primePrincipale = Math.round((prime * part) / 100);
-  const primeAssistante = prime - primePrincipale;
+  // ✅ 24/12 : prime live = règle de Pro → 🎯 Primes (5 000 F tous les 100 000 F par défaut)
+  const prime = typeof primesMontant === "function" && typeof prim !== "undefined" ? primesMontant(prim.config.regles.live, ca) : 0;
   const cadeaux = lives.flatMap((l) => liveGagnants(l).filter((g) => g.parfum));
   const coutCadeaux = cadeaux.reduce((s, g) => s + (getUnitCost(g.parfum) || 0), 0);
-  const salaires = lives.length ? liveR("salairePrincipale") + liveR("salaireAssistante") : 0;
+  const salaires = lives.length ? liveR("salairePrincipale") : 0;
   return {
-    lives, parLive, ca, cout, attente, millions, prime, primePrincipale, primeAssistante,
+    lives, parLive, ca, cout, attente, prime,
     cadeaux, coutCadeaux, salaires,
-    resteProchainMillion: (millions + 1) * 1000000 - ca,
     resultat: ca - cout - salaires - prime - coutCadeaux,
     paliers: lives.reduce((s, l) => s + liveNbPaliers(l["Likes"]), 0)
   };
@@ -791,7 +777,6 @@ function liveRendrePrimes() {
   const r = liveCalculMois(live.mois);
   const [y, m] = live.mois.split("-").map(Number);
   const nomMois = new Date(y, m - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
-  const pct = Math.min(100, ((r.ca % 1000000) / 1000000) * 100);
   const sansCout = [...new Set(r.cadeaux.map((g) => g.parfum).filter((n) => getUnitCost(n) === null))];
 
   box.innerHTML = `
@@ -803,36 +788,30 @@ function liveRendrePrimes() {
       </div>
     </div>
 
-    <h3>💰 Primes de ${proEscape(nomMois)}</h3>
+    <h3>📊 Lives de ${proEscape(nomMois)}</h3>
     ${LIVE_MOIS_EXCEPTIONS[live.mois] ? `<p class="conditions-rappel">📌 Exceptionnellement, ce mois compte aussi les lives et ventes live depuis le ${proEscape(new Date(LIVE_MOIS_EXCEPTIONS[live.mois] + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))}.</p>` : ""}
     <div class="dashboard-summary">
       ${liveCard("Ventes des lives", fmt(r.ca) + " FCFA", `${r.lives.length} live(s)${r.attente ? ` • + ${fmt(r.attente)} F à livrer` : ""}`)}
-      ${liveCard("Millions atteints", fmt(r.millions), `${fmt(liveR("primeParMillion"))} F par million`)}
-      ${liveCard("Prime totale", fmt(r.prime) + " FCFA")}
-      ${liveCard("🎤 Principale", fmt(liveR("salairePrincipale") + r.primePrincipale) + " F", `salaire ${fmt(liveR("salairePrincipale"))} + prime ${fmt(r.primePrincipale)}`)}
-      ${liveCard("🤝 Assistante", fmt(liveR("salaireAssistante") + r.primeAssistante) + " F", `salaire ${fmt(liveR("salaireAssistante"))} + prime ${fmt(r.primeAssistante)}`)}
+      ${liveCard("Lives", fmt(r.lives.length), r.lives.length ? `moyenne ${fmt(r.ca / r.lives.length)} F / live` : "")}
+      ${liveCard("🎯 Prime live", fmt(r.prime) + " FCFA", "réglée dans Pro → 🎯 Primes")}
     </div>
-    <div class="breakeven">
-      <div class="breakeven-head"><strong>Vers le prochain million</strong><span>${fmt(r.ca % 1000000)} / 1 000 000 F</span></div>
-      <div class="breakeven-bar"><div class="breakeven-fill ${pct >= 100 ? "reached" : ""}" style="width:${pct}%"></div></div>
-      <p class="help-text">Encore <strong>${fmt(r.resteProchainMillion)} FCFA</strong> de ventes du live pour la prochaine prime de ${fmt(liveR("primeParMillion"))} F.
-        Seules les ventes <strong>encaissées</strong> comptent (commandes de source « Live » livrées, même sans live démarré, ventes caisse cochées « live », moins les remboursements). Les primes repartent de zéro chaque mois.</p>
-    </div>
+    <p class="help-text">Seules les ventes <strong>encaissées</strong> comptent (commandes de source « Live » livrées, même sans live démarré, ventes caisse cochées « live », moins les remboursements).
+      La prime live (qui la touche, lien de suivi, paiement) se règle dans <strong>Pro → 🎯 Primes</strong>.</p>
 
     <h3>📈 Le live est-il rentable ?</h3>
     <div class="dashboard-summary">
       ${liveCard("Marge sur les ventes", fmt(r.ca - r.cout) + " F", "ventes − coût des produits (onglet Pro)")}
       ${liveCard("Salaires", fmt(r.salaires) + " F")}
-      ${liveCard("Primes", fmt(r.prime) + " F")}
+      ${liveCard("Prime live", fmt(r.prime) + " F")}
       ${liveCard("🎁 Parfums offerts", fmt(r.cadeaux.length), `coût ${fmt(r.coutCadeaux)} F • ${r.paliers} palier(s) atteint(s)`)}
-      <div class="card pro-net ${r.resultat >= 0 ? "pos" : "neg"}"><div class="label">Ce que rapporte le live</div><div class="value">${fmt(r.resultat)} FCFA</div><div class="sub">marge − salaires − primes − cadeaux</div></div>
+      <div class="card pro-net ${r.resultat >= 0 ? "pos" : "neg"}"><div class="label">Ce que rapporte le live</div><div class="value">${fmt(r.resultat)} FCFA</div><div class="sub">marge − salaire − prime − cadeaux</div></div>
     </div>
     ${sansCout.length ? `<p class="help-text">⚠️ Coût de revient manquant (compté 0) : ${sansCout.map(proEscape).join(", ")}. À remplir dans Pro → Résultat.</p>` : ""}
-    <p class="help-text">Les salaires et primes des liveuses ne sont pas déduits automatiquement du résultat de Pro : ajoute « Liveuses » dans les charges fixes de Pro si ce n'est pas déjà dans « Salaires ». Le coût des parfums offerts, lui, est déjà compté dans Pro.</p>
+    <p class="help-text">Le salaire et la prime de la liveuse ne sont pas déduits automatiquement du résultat de Pro : ajoute « Liveuse » dans les charges fixes de Pro si ce n'est pas déjà dans « Salaires ». Le coût des parfums offerts, lui, est déjà compté dans Pro.</p>
 
     <h3>Détail par live</h3>
     <table class="cards-mobile">
-      <thead><tr><th>Date</th><th>Équipe</th><th>Likes</th><th>Gagnants</th><th>Commandes</th><th>Ventes</th><th>À livrer</th></tr></thead>
+      <thead><tr><th>Date</th><th>Liveuse</th><th>Likes</th><th>Gagnants</th><th>Commandes</th><th>Ventes</th><th>À livrer</th></tr></thead>
       <tbody>${r.parLive.length ? r.parLive.map(({ l, st, hors }) => hors ? `<tr>
         <td data-label="Date"><strong>📦 Commandes « Live » sans live choisi</strong><br><small class="help-text">tout le mois</small></td>
         <td data-label="Équipe">—</td><td data-label="Likes">—</td><td data-label="Gagnants">—</td>
@@ -841,7 +820,7 @@ function liveRendrePrimes() {
         <td data-label="À livrer">${st.montantAttente ? fmt(st.montantAttente) + " F" : "—"}</td>
       </tr>` : `<tr>
         <td data-label="Date">${proEscape(liveMaj(liveJour(l["Date"])))}<br><small class="help-text">${proEscape(l["ID"])}</small></td>
-        <td data-label="Équipe">${proEscape(l["Principale"])}${l["Assistante"] ? "<br><small>" + proEscape(l["Assistante"]) + "</small>" : ""}</td>
+        <td data-label="Liveuse">${proEscape(l["Principale"])}${l["Assistante"] ? "<br><small>" + proEscape(l["Assistante"]) + "</small>" : ""}</td>
         <td data-label="Likes">${l["Likes"] === "" ? "—" : fmt(l["Likes"]) + (liveNbPaliers(l["Likes"]) ? ` ✅ ×${liveNbPaliers(l["Likes"])}` : "")}</td>
         <td data-label="Gagnants">${liveGagnants(l).map((g) => `${proEscape(g.nom)}${g.parfum ? "<br><small>🎁 " + proEscape(g.parfum) + "</small>" : ""}`).join("<br>") || "—"}</td>
         <td data-label="Commandes">${st.nbCommandes}</td>
@@ -851,7 +830,7 @@ function liveRendrePrimes() {
     </table>
 
     <details class="payment-section" style="margin-top:16px;">
-      <summary style="cursor:pointer; font-weight:600;">⚙️ Réglages (salaires, prime, objectif)</summary>
+      <summary style="cursor:pointer; font-weight:600;">⚙️ Réglages (salaire, paliers de likes)</summary>
       <div class="form-grid" style="margin-top:10px;">
         ${Object.keys(LIVE_DEFAUTS).map((k) => `<label>${LIVE_REGLAGES_LABELS[k]}
           <input type="number" min="0" id="live-reg-${k}" value="${liveR(k)}" inputmode="numeric" /></label>`).join("")}
@@ -860,21 +839,19 @@ function liveRendrePrimes() {
       <p class="help-text">Enregistrés dans Google Sheets : les mêmes sur tous les appareils.</p>
     </details>
 
-    <details class="payment-section" style="margin-top:12px;" ${live.reglages.codePrincipaleDefini || live.reglages.codeAssistanteDefini ? "" : "open"}>
-      <summary style="cursor:pointer; font-weight:600;">🔗 Page de l'équipe live (code personnel pour chacune)</summary>
-      <p class="help-text">Chaque liveuse ouvre ce lien sur son téléphone et entre <strong>son code</strong> : elle voit les ventes des lives, les paliers, les gagnants et <strong>uniquement sa propre paie</strong>. Aucune action possible sur la caisse, pas de marge ni de coûts.</p>
+    <details class="payment-section" style="margin-top:12px;" ${live.reglages.codePrincipaleDefini ? "" : "open"}>
+      <summary style="cursor:pointer; font-weight:600;">🔗 Page de la liveuse (code personnel)</summary>
+      <p class="help-text">La liveuse ouvre ce lien sur son téléphone et entre <strong>son code</strong> : elle voit les ventes des lives, les likes, les paliers et les gagnants. Aucune action possible sur la caisse, pas de marge ni de coûts. Sa prime, elle la suit avec son lien de Pro → 🎯 Primes.</p>
       <div class="live-lien-equipe">
         <input type="text" readonly id="live-lien-equipe" value="${proEscape(liveLienEquipe())}" onclick="this.select()" />
         <button class="secondary-btn small-btn" onclick="liveCopierLienEquipe()">📋 Copier</button>
       </div>
       <div class="form-grid" style="margin-top:10px;">
-        <label>🎤 Code de la principale ${live.reglages.codePrincipaleDefini ? `<span class="badge pos">✅ défini</span>` : `<span class="badge warn">pas encore défini</span>`}
+        <label>🎤 Code de la liveuse ${live.reglages.codePrincipaleDefini ? `<span class="badge pos">✅ défini</span>` : `<span class="badge warn">pas encore défini</span>`}
           <input type="text" id="live-code-principale" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="${live.reglages.codePrincipaleDefini ? "laisser vide pour garder l'actuel" : "ex : 4 chiffres"}" /></label>
-        <label>🤝 Code de l'assistante ${live.reglages.codeAssistanteDefini ? `<span class="badge pos">✅ défini</span>` : `<span class="badge warn">pas encore défini</span>`}
-          <input type="text" id="live-code-assistante" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="${live.reglages.codeAssistanteDefini ? "laisser vide pour garder l'actuel" : "ex : 4 chiffres"}" /></label>
       </div>
       <button class="primary-btn" onclick="liveEnregistrerCodes()">💾 Enregistrer les codes</button>
-      <p class="help-text">Au moins 4 caractères, un code différent pour chacune (et différent de 0507). Pour retirer l'accès à quelqu'un, donne-lui simplement un nouveau code.</p>
+      <p class="help-text">Au moins 4 caractères, différent de 0507. Pour retirer l'accès, donne simplement un nouveau code.</p>
     </details>`;
 }
 
@@ -890,7 +867,7 @@ function liveCopierLienEquipe() {
 }
 async function liveEnregistrerCodes() {
   const cP = document.getElementById("live-code-principale").value.trim();
-  const cA = document.getElementById("live-code-assistante").value.trim();
+  const cA = (document.getElementById("live-code-assistante")?.value || "").trim();
   if (!cP && !cA) return alert("Tape au moins un code.");
   for (const c of [cP, cA].filter(Boolean)) {
     if (c.length < 4) return alert("Un code doit avoir au moins 4 caractères.");
@@ -904,7 +881,7 @@ async function liveEnregistrerCodes() {
     live.reglages = await liveApi("reglages", { code: PRO_PASSWORD, valeurs });
     liveEcrireCache();
     liveRendre();
-    alert("✅ Code(s) enregistré(s).\n\n" + (cP ? `🎤 Principale : ${cP}\n` : "") + (cA ? `🤝 Assistante : ${cA}\n` : "") + "\nNote-les : ils ne seront plus affichés.");
+    alert("✅ Code(s) enregistré(s).\n\n" + (cP ? `🎤 Liveuse : ${cP}\n` : "") + (cA ? `🤝 Assistante : ${cA}\n` : "") + "\nNote-les : ils ne seront plus affichés.");
   } catch (e) { alert("⚠️ " + e.message); }
 }
 
@@ -915,7 +892,6 @@ async function liveEnregistrerReglages() {
     if (v === "" || isNaN(Number(v)) || Number(v) < 0) return alert(`Valeur invalide : ${LIVE_REGLAGES_LABELS[k]}`);
     valeurs[k] = Number(v);
   }
-  if (valeurs.partPrincipale > 100) return alert("La part de la principale ne peut pas dépasser 100 %.");
   try {
     live.reglages = await liveApi("reglages", { code: PRO_PASSWORD, valeurs });
     liveEcrireCache();

@@ -14,12 +14,13 @@ const RH_TYPES = {
   contrat: "📝 Contrat de travail (CDD)",
   certificat: "🎓 Certificat de fin de contrat"
 };
+// ✅ 24/12 : une seule source de primes : Pro → 🎯 Primes (stand, live, vendeur), retrouvées par le nom de l'employé
 const RH_PRIMES_AUTO = {
   "": "Aucune",
-  gerant: "Prime du gérant (Pro → Résultat)",
-  "live-principale": "Prime live – liveuse principale",
-  "live-assistante": "Prime live – assistante"
+  primes: "Ses primes (Pro → 🎯 Primes)"
 };
+// anciennes valeurs (prime du gérant, prime live) : remplacées par « primes »
+const rhTypePrime = (t) => (t === "gerant" || t === "live-principale" || t === "live-assistante" ? "primes" : t || "");
 const RH_MODES = ["Espèces", "Wave", "Orange Money", "Virement"];
 
 const rhEsc = (v) => proEscape(v == null ? "" : v);
@@ -86,16 +87,9 @@ function rhEnLettres(n) {
 
 // ---------- primes automatiques ----------
 function rhPrimeAuto(emp, mois) {
-  const type = emp && emp.primeAuto;
+  const type = rhTypePrime(emp && emp.primeAuto);
   try {
-    if (type === "gerant" && typeof computePrime === "function") {
-      const p = computePrime(mois + "-15");
-      return { montant: p.prime, libelle: `Prime sur chiffre d'affaires (${fmt(p.taux)} % au-delà de ${fmt(p.objectif)} F ; CA ${fmt(p.ca)} F)` };
-    }
-    if ((type === "live-principale" || type === "live-assistante") && typeof liveCalculMois === "function") {
-      const r = liveCalculMois(mois);
-      return { montant: type === "live-principale" ? r.primePrincipale : r.primeAssistante, libelle: `Prime live (${r.millions} million(s) vendu(s) en live)` };
-    }
+    if (type === "primes" && typeof primesPourNom === "function") return primesPourNom(emp.nom, mois);
   } catch (e) { console.warn("Prime auto :", e); }
   return { montant: 0, libelle: "Prime" };
 }
@@ -124,7 +118,7 @@ function renderRhView() {
       <td data-label="Employé"><strong>${rhEsc(e.civilite)} ${rhEsc(e.nom)}</strong><br><small>${rhEsc(e.poste || "")}</small></td>
       <td data-label="Contrat">${rhEsc(e.contrat || "")}${e.finContrat ? `<br><small>jusqu'au ${rhEsc(fmtDateFr(e.finContrat))}</small>` : ""}</td>
       <td data-label="Entrée">${e.entree ? rhEsc(fmtDateFr(e.entree)) : "—"}${e.actif === false && e.sortie ? `<br><small>sortie ${rhEsc(fmtDateFr(e.sortie))}</small>` : ""}</td>
-      <td data-label="Salaire">${rhF(e.salaire)} F${e.primeAuto ? `<br><small>+ ${rhEsc(RH_PRIMES_AUTO[e.primeAuto])}</small>` : ""}</td>
+      <td data-label="Salaire">${rhF(e.salaire)} F${rhTypePrime(e.primeAuto) ? `<br><small>+ ${rhEsc(RH_PRIMES_AUTO[rhTypePrime(e.primeAuto)])}</small>` : ""}</td>
       <td><button class="secondary-btn small-btn" onclick="rhModifierEmploye('${rhEsc(e.id)}')">✏️</button>
         <button class="primary-btn small-btn" onclick="rhChoisir('${e.actif === false ? "certificat" : "paie"}','${rhEsc(e.id)}')">📄 Document</button></td>
     </tr>`;
@@ -213,7 +207,7 @@ function rhFormEmploye() {
       <label>Contrat<select id="rh-e-contrat">${["CDD", "CDI", "Stage", "Journalier"].map((c) => `<option ${e.contrat === c ? "selected" : ""}>${c}</option>`).join("")}</select></label>
       <label>Fin du contrat (CDD)<input type="date" id="rh-e-fin" value="${v("finContrat")}" /></label>
       <label>Salaire mensuel (F) *<input type="number" id="rh-e-salaire" min="0" value="${v("salaire", 0)}" /></label>
-      <label>Prime calculée automatiquement<select id="rh-e-prime">${Object.entries(RH_PRIMES_AUTO).map(([k, l]) => `<option value="${k}" ${String(e.primeAuto || "") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label>Prime calculée automatiquement<select id="rh-e-prime">${Object.entries(RH_PRIMES_AUTO).map(([k, l]) => `<option value="${k}" ${rhTypePrime(e.primeAuto) === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     </div>
     ${rh.edition ? `<div class="form-grid" style="margin-top:6px;">
       <label>Date de sortie (s'il/elle quitte la boutique)<input type="date" id="rh-e-sortie" value="${v("sortie")}" /></label>
@@ -324,7 +318,7 @@ function rhRendreForm() {
         <label>Lieu de travail<input id="rh-c-lieu" value="${rhEsc((rh.reglages && rh.reglages.adresse) || BOUTIQUE.adresse + ", Dakar")}" /></label>
         <label>Date de signature<input type="date" id="rh-c-date" value="${auj}" /></label>
       </div>
-      <label style="display:block;margin-top:6px;">Primes (texte du contrat)<input id="rh-c-primes" value="${rhEsc(e.primeAuto === "gerant" ? "Une prime mensuelle égale à " + (typeof proSettings !== "undefined" ? proSettings.prime.taux : 5) + " % du chiffre d'affaires réalisé au-delà de " + fmt(typeof proSettings !== "undefined" ? proSettings.prime.objectif : 3000000) + " F CFA." : e.primeAuto ? "Une prime mensuelle calculée selon les ventes réalisées pendant les lives, selon les règles en vigueur dans la boutique." : "")}" style="width:100%;" /></label>
+      <label style="display:block;margin-top:6px;">Primes (texte du contrat)<input id="rh-c-primes" value="${rhEsc(rhTypePrime(e.primeAuto) ? "Une prime mensuelle calculée selon les ventes réalisées, selon les règles de primes en vigueur dans la boutique." : "")}" style="width:100%;" /></label>
       <label style="display:block;margin-top:6px;">Missions principales<textarea id="rh-c-missions" rows="2" style="width:100%;">${rhEsc(e.poste && /g[ée]rant/i.test(e.poste) ? "Gestion de la boutique, accueil et conseil des clients, ventes et encaissements, tenue de la caisse et du stock, suivi de l'équipe." : "Accueil et conseil des clients, ventes et encaissements, rangement et mise en valeur des produits, participation à l'inventaire.")}</textarea></label>
       <p class="help-text">📌 Modèle de contrat simple. Pour un cas particulier, fais-le relire (Inspection du travail ou conseiller).</p>`;
   } else if (rh.type === "certificat") {

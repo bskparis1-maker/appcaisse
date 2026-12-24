@@ -503,6 +503,7 @@ function fetchSalesFromSheet() {
             clientName: info.clientName || "",
             clientPhone: info.clientPhone || "",
             liveId: info.liveId || "", // ✅ vente rattachée à un live TikTok
+            stand: !!info.stand,        // ✅ 24/12 : vente du stand (prime stand)
             saleId: info.saleId || ""  // ✅ identifiant donné par l'app (02/12)
           };
         });
@@ -1563,8 +1564,10 @@ function confirmSale() {
     clientName,
     clientPhone,
     wholesale: !!wholesaleMode,
-    liveId: typeof liveIdVenteCaisse === "function" ? liveIdVenteCaisse() : "" // ✅ case « Vente du live »
+    liveId: typeof liveIdVenteCaisse === "function" ? liveIdVenteCaisse() : "", // ✅ case « Vente du live »
+    stand: !!document.getElementById("stand-caisse")?.checked // ✅ 24/12 : case « Vente du stand » (prime stand)
   };
+  { const cbStand = document.getElementById("stand-caisse"); if (cbStand) cbStand.checked = false; }
 
   sales.push(sale);
   saveSales(sales);
@@ -3669,7 +3672,7 @@ function updateSalesViewForSelectedDate() {
     if (rembourse) tr.className = "vente-remboursement";
     tr.innerHTML = `
       <td>${timeStr}</td>
-      <td>${sale.liveId ? `<span class="badge neutral">🎥 ${proEscape(sale.liveId)}</span><br>` : ""}${rembourse ? `<strong>↩️ Remboursement</strong><br><small>${proEscape(refundLabel(sale))}</small><br>` : ""}${productsHtml}</td>
+      <td>${sale.liveId ? `<span class="badge neutral">🎥 ${proEscape(sale.liveId)}</span><br>` : ""}${sale.stand ? `<span class="badge neutral">🏪 Stand</span><br>` : ""}${rembourse ? `<strong>↩️ Remboursement</strong><br><small>${proEscape(refundLabel(sale))}</small><br>` : ""}${productsHtml}</td>
       <td class="${rembourse ? "text-neg" : ""}">${fmt(amount)} FCFA</td>
       <td>${pm}</td>
       <td>
@@ -3823,7 +3826,8 @@ async function validerRemboursement(sale, lignes, box) {
     clientName: sale.clientName || "",
     clientPhone: sale.clientPhone || "",
     wholesale: false,
-    liveId: sale.liveId || "" // ✅ un remboursement d'une vente du live est retiré du total du live
+    liveId: sale.liveId || "", // ✅ un remboursement d'une vente du live est retiré du total du live
+    stand: !!sale.stand        // ✅ 24/12 : idem pour le stand (prime stand)
   };
   sales.push(refund);
   saveSales(sales);
@@ -4767,7 +4771,6 @@ const PRO_PERIOD_LABELS = { day: "Aujourd'hui", week: "Cette semaine", month: "C
 
 function renderProNumbers() {
   if (!proState.refDate) proState.refDate = todayLocalStr();
-  renderPrime();
 
   // ----- Résumé des 4 périodes (par rapport à aujourd'hui) -----
   const summary = document.getElementById("pro-summary");
@@ -6222,73 +6225,10 @@ function renderProSubnav(viewName) {
   updateNavBadges();
 }
 
-// =====================================================================
-// ================== PRIME DU GÉRANT ==================
-// =====================================================================
-// Prime = taux % de la partie du chiffre d'affaires du mois qui dépasse l'objectif
-function computePrime(refStr) {
-  const r = computePro("month", refStr);
-  const objectif = Number(proSettings.prime.objectif) || 0;
-  const taux = Number(proSettings.prime.taux) || 0;
-  const depassement = Math.max(0, r.revenue - objectif);
-  const prime = Math.round((depassement * taux) / 100);
-  return { from: r.from, to: r.to, ca: r.revenue, objectif, taux, depassement, prime, net: r.net };
-}
-
+// ✅ 24/12 : l'ancienne « prime du gérant » est supprimée (remplacée par Pro → 🎯 Primes, primes.js)
 function moisLabel(fromStr) {
   const [y, m] = fromStr.split("-").map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
-}
-
-function setPrimeReglage(champ, valeur) {
-  const v = Math.max(0, Number(valeur) || 0);
-  proSettings.prime[champ] = champ === "taux" ? Math.min(v, 100) : v;
-  saveProSettings();
-  renderPrime();
-}
-
-function renderPrime() {
-  const box = document.getElementById("prime-box");
-  if (!box) return;
-  const ref = proState.refDate || todayLocalStr();
-  const p = computePrime(ref);
-  const pct = p.objectif > 0 ? Math.min((p.ca / p.objectif) * 100, 150) : 0;
-  const atteint = p.ca >= p.objectif && p.objectif > 0;
-
-  // 6 derniers mois (jusqu'au mois de la date de référence)
-  const [y, m] = ref.split("-").map(Number);
-  const historique = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(y, m - 1 - i, 1);
-    historique.push(computePrime(toLocalDateStr(d)));
-  }
-
-  const objIn = document.getElementById("prime-objectif");
-  const tauxIn = document.getElementById("prime-taux");
-  if (objIn && document.activeElement !== objIn) objIn.value = p.objectif;
-  if (tauxIn && document.activeElement !== tauxIn) tauxIn.value = p.taux;
-
-  box.innerHTML = `
-    <div class="prime-titre">Mois de ${moisLabel(p.from)}</div>
-    <div class="dashboard-summary">
-      <div class="card"><div class="label">Chiffre d'affaires du mois</div><div class="value">${fmt(p.ca)} FCFA</div></div>
-      <div class="card"><div class="label">Objectif</div><div class="value">${fmt(p.objectif)} FCFA</div></div>
-      <div class="card"><div class="label">Au-dessus de l'objectif</div><div class="value">${fmt(p.depassement)} FCFA</div></div>
-      <div class="card pro-net ${atteint ? "pos" : ""}"><div class="label">Prime du gérant (${p.taux} %)</div><div class="value">${fmt(p.prime)} FCFA</div></div>
-    </div>
-    <div class="breakeven-bar prime-bar"><div class="breakeven-fill ${atteint ? "reached" : ""}" style="width:${pct / 1.5}%"></div><div class="breakeven-mark" title="Objectif"></div></div>
-    <p class="help-text">${atteint
-      ? `✅ Objectif atteint : ${p.taux} % de ${fmt(p.depassement)} FCFA = <strong>${fmt(p.prime)} FCFA</strong> de prime. Chaque 10 000 F de ventes en plus ajoute ${fmt(100 * p.taux)} F.`
-      : `Il manque <strong>${fmt(Math.max(0, p.objectif - p.ca))} FCFA</strong> de ventes ce mois-ci pour débloquer la prime.`}
-      Résultat du mois après prime : <strong class="${p.net - p.prime >= 0 ? "text-pos" : "text-neg"}">${p.net - p.prime >= 0 ? "+" : "−"}${fmt(Math.abs(p.net - p.prime))} FCFA</strong>.</p>
-    <table class="prime-historique">
-      <thead><tr><th>Mois</th><th>CA</th><th>Objectif atteint</th><th>Prime</th></tr></thead>
-      <tbody>${historique.slice().reverse().map((h) => `<tr>
-        <td>${moisLabel(h.from)}</td>
-        <td>${fmt(h.ca)}</td>
-        <td>${h.ca >= h.objectif && h.objectif > 0 ? "✅" : `${h.objectif > 0 ? Math.round((h.ca / h.objectif) * 100) : 0} %`}</td>
-        <td><strong>${fmt(h.prime)}</strong></td></tr>`).join("")}</tbody>
-    </table>`;
 }
 
 // =====================================================================

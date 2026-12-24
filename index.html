@@ -131,6 +131,13 @@
             <small class="help-text">Coche seulement si le client achète grâce au live (sinon c'est une vente boutique normale).</small></span>
         </label>
 
+        <!-- ✅ 24/12 : vente faite au stand (compte pour la prime stand, Pro → 🎯 Primes) -->
+        <label class="checkout-block stand-caisse">
+          <input type="checkbox" id="stand-caisse" />
+          <span>🏪 <strong>Vente du stand</strong><br>
+            <small class="help-text">Coche si la vente est faite au stand : elle compte pour la prime stand.</small></span>
+        </label>
+
         <button class="primary-btn btn-valider" onclick="confirmSale()">✅ Valider la vente</button>
         <div class="checkout-secondary">
           <button class="secondary-btn" onclick="printTicket()">🧾 Ticket de la dernière vente</button>
@@ -675,7 +682,7 @@
             <label>🎥 Live TikTok de cette commande
               <select id="liv-live" onchange="liv.liveId = this.value"></select>
             </label>
-            <p class="help-text" style="margin:4px 0 0;">La vente comptera pour ce live (et pour la prime des liveuses) quand la commande sera <strong>Livrée</strong>, même si c'est un autre jour.</p>
+            <p class="help-text" style="margin:4px 0 0;">La vente comptera pour ce live (et pour la prime live) quand la commande sera <strong>Livrée</strong>, même si c'est un autre jour.</p>
           </div>
 
           <div class="form-grid">
@@ -797,7 +804,7 @@
       <div class="liv-sub">
         <button class="secondary-btn live-sub-btn" data-vue="soir" onclick="liveNav('soir')">🎥 Live du soir</button>
         <button class="secondary-btn live-sub-btn" data-vue="historique" onclick="liveNav('historique')">📅 Historique</button>
-        <button class="secondary-btn live-sub-btn" data-vue="primes" onclick="liveNav('primes')">💰 Primes &amp; bilan 🔒</button>
+        <button class="secondary-btn live-sub-btn" data-vue="primes" onclick="liveNav('primes')">📊 Bilan 🔒</button>
         <button class="secondary-btn" onclick="liveCharger()">↻</button>
         <span id="live-etat" class="help-text"></span>
       </div>
@@ -807,7 +814,7 @@
       <div id="live-primes" class="hidden">
         <div id="lock-live" class="pro-lock hidden">
           <div style="font-size:34px;">🔒</div>
-          <p class="help-text">Entre le code pour voir les ventes des lives et les primes.</p>
+          <p class="help-text">Entre le code pour voir le bilan des lives.</p>
           <form onsubmit="liveDeverrouiller(event)">
             <input type="password" id="lock-live-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
             <button type="submit" class="primary-btn">Déverrouiller</button>
@@ -1214,6 +1221,21 @@
       <div id="rh-content" class="hidden"></div>
     </section>
 
+    <!-- ✅ 24/12 : primes stand / live / vendeur (Pro, primes.js) -->
+    <section id="view-primes" class="view hidden">
+      <h2>Primes 🎯</h2>
+      <div id="lock-primes" class="pro-lock hidden">
+        <div style="font-size:34px;">🔒</div>
+        <p class="help-text">Entre le code pour régler les primes.</p>
+        <form onsubmit="unlockView(event, 'primes')">
+          <input type="password" id="lock-primes-input" inputmode="numeric" maxlength="10" placeholder="Code" autocomplete="off" />
+          <button type="submit" class="primary-btn">Déverrouiller</button>
+        </form>
+        <p id="lock-primes-error" class="pro-error hidden">Code incorrect.</p>
+      </div>
+      <div id="primes-content" class="hidden"></div>
+    </section>
+
     <!-- ✅ 03/12 : tombola (Pro) -->
     <section id="view-zakat" class="view hidden">
       <h2>Zakat &amp; Sadaqa</h2>
@@ -1405,20 +1427,6 @@
           <p id="breakeven-text" class="help-text"></p>
         </div>
 
-        <!-- ✅ PRIME DU GÉRANT -->
-        <h3>🏅 Prime du gérant</h3>
-        <div class="payment-section">
-          <p class="help-text" style="margin-top:0;">La prime = un pourcentage des ventes du mois <strong>au-dessus de l'objectif</strong>.
-            Elle est calculée sur le mois de la date de référence ci-dessus. Modifie les chiffres, c'est enregistré tout seul.</p>
-          <div class="testeur-champs">
-            <label>Objectif de ventes du mois (FCFA)
-              <input type="number" id="prime-objectif" min="0" step="50000" inputmode="numeric" onchange="setPrimeReglage('objectif', this.value)" /></label>
-            <label>Prime (% de ce qui dépasse)
-              <input type="number" id="prime-taux" min="0" max="100" step="0.5" inputmode="decimal" onchange="setPrimeReglage('taux', this.value)" /></label>
-          </div>
-          <div id="prime-box"></div>
-        </div>
-
         <h3>Détail par produit (période)</h3>
         <table>
           <thead>
@@ -1475,6 +1483,7 @@
   <script src="stats.js"></script>
   <script src="tombola.js"></script>
   <script src="rh.js"></script>
+  <script src="primes.js"></script> <!-- ✅ 24/12 : Pro → 🎯 Primes (après app.js, live.js, livraisons.js) -->
   <script src="zakat.js"></script>
   <script src="agent.js"></script>
   <script src="pos80.js"></script>

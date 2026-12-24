@@ -60,7 +60,7 @@
     <img src="logo.png" alt="BSK" onerror="this.style.display='none'" />
     <div>
       <h1>Équipe Live 🎥</h1>
-      <div class="sous-titre">BSK • ventes et primes des lives TikTok</div>
+      <div class="sous-titre">BSK • ventes des lives TikTok</div>
     </div>
   </header>
 
@@ -84,18 +84,8 @@
   </div>
 
   <div class="bloc">
-    <h2 id="titre-mois">💰 Primes du mois</h2>
+    <h2 id="titre-mois">📊 Le mois</h2>
     <div class="grille" id="chiffres"></div>
-    <div style="margin-top:12px;">
-      <strong>Vers le prochain million</strong>
-      <div class="barre"><span id="barre" style="width:0%"></span></div>
-      <div class="aide" id="barre-texte"></div>
-    </div>
-  </div>
-
-  <div class="bloc">
-    <h2>👛 Ta paie du mois (estimée)</h2>
-    <div class="paie" id="paie"></div>
     <p class="aide" id="regle"></p>
   </div>
 
@@ -116,7 +106,7 @@ const SHEET_URL = "https://script.google.com/macros/s/AKfycbwIuoPvoE_1DcLGWY5aoE
 const CODE_KEY = "bsk_equipe_live_code";
 const DEFAUTS = { objectifLikes: 20000, primeParMillion: 50000, part: 0, salaire: 0 };
 const etat = { role: "", lives: [], reglages: {}, ventes: [], commandes: [], mois: "", charge: false };
-const ROLES = { principale: "🎤 Liveuse principale", assistante: "🤝 Assistante" };
+const ROLES = { principale: "🎤 Liveuse", assistante: "🎤 Liveuse" };
 
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("fr-FR");
 const num = (v) => Number(v) || 0;
@@ -254,14 +244,8 @@ function calculMois(ym) {
   if (stHors.ca || stHors.nbCommandes) par.push({ l: { ID: HORS, Date: ym + "-01", Likes: "", Principale: "", Assistante: "" }, st: stHors, hors: true });
   const ca = par.reduce((s, x) => s + x.st.ca, 0);
   const attente = par.reduce((s, x) => s + x.st.montantAttente, 0);
-  const millions = Math.max(0, Math.floor(ca / 1000000));
-  const prime = millions * R("primeParMillion");
-  const part = Math.min(100, Math.max(0, R("part")));
-  // part arrondie comme dans l'app (principale arrondie, l'assistante a le reste)
-  const pP = Math.round((prime * (etat.role === "principale" ? part : 100 - part)) / 100);
-  const maPrime = etat.role === "principale" ? pP : prime - pP;
   const meilleur = par.filter((x) => !x.hors).sort((a, b) => b.st.ca - a.st.ca)[0];
-  return { lives, par, ca, attente, millions, prime, maPrime, part, meilleur,
+  return { lives, par, ca, attente, meilleur,
     likes: lives.reduce((s, l) => s + num(l["Likes"]), 0),
     nbPaliers: lives.reduce((s, l) => s + paliers(l["Likes"]), 0),
     nbGagnants: lives.reduce((s, l) => s + gagnants(l).length, 0) };
@@ -289,7 +273,7 @@ function afficher() {
       <h2><span class="point"></span>LIVE DU JOUR</h2>
       <div class="aide">🎤 ${esc(enCours["Principale"])}${enCours["Assistante"] ? " • 🤝 " + esc(enCours["Assistante"]) : ""} • depuis ${duree(enCours["Début"])}</div>
       <div class="grille" style="margin-top:10px;">
-        ${carte("Encaissé ce soir", fmt(st.ca) + " F", "compte pour la prime")}
+        ${carte("Encaissé ce soir", fmt(st.ca) + " F", "compte pour la prime live")}
         ${carte("Commandes prises", fmt(st.nbCommandes), st.nbAttente ? `${st.nbAttente} à livrer : ${fmt(st.montantAttente)} F` : "")}
         ${carte("Gagnants", fmt(G.length), `un tirage tous les ${fmt(R("objectifLikes"))} likes`)}
       </div></div>`;
@@ -297,31 +281,17 @@ function afficher() {
 
   const r = calculMois(etat.mois);
   const estMoisEnCours = etat.mois === ymLocal(auj);
-  document.getElementById("titre-mois").textContent = `💰 ${maj(nomMois(etat.mois))}`;
+  document.getElementById("titre-mois").textContent = `📊 ${maj(nomMois(etat.mois))}`;
   document.getElementById("chiffres").innerHTML =
     carte("Ventes des lives", fmt(r.ca) + " F", r.attente ? `+ ${fmt(r.attente)} F à livrer` : "encaissé", "top") +
-    carte("Millions atteints", fmt(r.millions), `${fmt(R("primeParMillion"))} F par million`) +
-    carte("Ta prime", fmt(r.maPrime) + " F", `${r.part} % de ${fmt(r.prime)} F`) +
     carte("Lives", fmt(r.lives.length), r.lives.length ? `moyenne ${fmt(r.ca / r.lives.length)} F / live` : "") +
     carte("Likes", fmt(r.likes), `${r.nbPaliers} palier(s) atteint(s)`) +
     carte("Meilleur live", r.meilleur && r.meilleur.st.ca > 0 ? fmt(r.meilleur.st.ca) + " F" : "—",
       r.meilleur && r.meilleur.st.ca > 0 ? esc(maj(nomJour(r.meilleur.l["Date"]))) : "");
 
-  const reste = (r.millions + 1) * 1000000 - r.ca;
-  const pct = Math.min(100, ((r.ca % 1000000) / 1000000) * 100);
-  document.getElementById("barre").style.width = pct + "%";
-  document.getElementById("barre-texte").innerHTML = `${fmt(r.ca % 1000000)} / 1 000 000 F • ` +
-    (estMoisEnCours
-      ? `encore <strong>${fmt(reste)} F</strong> de ventes pour gagner ${fmt(Math.round(R("primeParMillion") * r.part / 100))} F de plus pour toi 💪`
-      : `mois terminé.`) +
-    (r.attente && estMoisEnCours ? `<br>📦 ${fmt(r.attente)} F de commandes du live attendent d'être livrées : elles compteront une fois livrées.` : "");
-
-  // paie : seulement celle de la personne connectée
-  document.getElementById("paie").innerHTML =
-    carte(`${ROLES[etat.role]} • total`, fmt(R("salaire") + r.maPrime) + " F", `${fmt(R("salaire"))} + ${fmt(r.maPrime)}`, "top") +
-    carte("Salaire fixe", fmt(R("salaire")) + " F", `+ prime ${fmt(r.maPrime)} F`);
-  document.getElementById("regle").innerHTML = `Règle : <strong>${fmt(R("primeParMillion"))} F</strong> de prime d'équipe par tranche complète d'un million vendu pendant les lives du mois, dont <strong>${r.part} %</strong> pour toi.
-    Seules les ventes <strong>encaissées</strong> comptent (ventes caisse du live + commandes livrées, moins les remboursements). Les compteurs repartent de zéro chaque mois.` + (MOIS_EXCEPTIONS[etat.mois] ? `<br>📌 Exceptionnellement, ce mois compte aussi les ventes live depuis le ${new Date(MOIS_EXCEPTIONS[etat.mois] + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}.` : "");
+  document.getElementById("regle").innerHTML = `Seules les ventes <strong>encaissées</strong> comptent (ventes caisse du live + commandes livrées, moins les remboursements).` +
+    (r.attente && estMoisEnCours ? `<br>📦 ${fmt(r.attente)} F de commandes du live attendent d'être livrées : elles compteront une fois livrées.` : "") +
+    `<br>🎯 Ta prime live : suis-la avec ton lien personnel de suivi des primes (demande-le à la boutique). ` + (MOIS_EXCEPTIONS[etat.mois] ? `<br>📌 Exceptionnellement, ce mois compte aussi les ventes live depuis le ${new Date(MOIS_EXCEPTIONS[etat.mois] + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}.` : "");
 
   document.getElementById("lives").innerHTML = r.par.length ? r.par.map(({ l, st, hors }) => {
     if (hors) return `<div class="live">
