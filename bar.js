@@ -59,6 +59,12 @@ const barU = (type) => (type === "thiouraye" ? "g" : "ml");
 const BAR_JAUGE_PLEINE = { parfum: 1000, musc: 250, thiouraye: 1000 };
 const barJauge = (r, q) => Math.max(0, Math.min(100, (Number(q) || 0) / (BAR_JAUGE_PLEINE[r && r.type] || 1000) * 100));
 const barEstRemplissage = (p) => barNorm(p && p.name).includes("remplissage");
+// ✅ 29/12 : produit vendu AU KILO (ex : « Bar à Thiouraye au kilo », 10 000 F le kg) :
+// plusieurs références, 1 kg minimum, pas de maximum, prix = poids × prix du kilo
+const BAR_KILO_MIN = 1000; // g
+const barAuKilo = (p) => !!p && /\b(kilo|kg)\b/.test(barNorm(p.name)) && !!barTypeProduit(p);
+const barKg = (g) => (Math.round((Number(g) || 0) / 10) / 100).toLocaleString("fr-FR") + " kg";
+const barPrixKilo = (prixKg, g) => Math.round((Number(prixKg) || 0) * (Number(g) || 0) / 1000);
 function barContenance(p) {
   const r = Number((bar.reglages.contenances || {})[p.id]);
   if (r > 0) return r;
@@ -214,14 +220,18 @@ function barDessinerCompo(complet) {
   const m = document.getElementById("bar-modal");
   const p = barProduit();
   if (!m || !p) return;
-  const type = barTypeProduit(p), C = barContenance(p), total = barRempli(), reste = C - total, u = barU(type);
+  const kilo = barAuKilo(p);
+  const type = barTypeProduit(p), total = barRempli(), u = barU(type);
+  // au kilo : la jauge va jusqu'au minimum (1 kg), puis jusqu'au poids choisi ; « reste » = ce qui manque pour 1 kg
+  const C = kilo ? Math.max(BAR_KILO_MIN, total) : barContenance(p), reste = kilo ? Math.max(0, BAR_KILO_MIN - total) : C - total;
+  const prixKg = typeof getPromoPrice === "function" ? getPromoPrice(p.price, p) : p.price;
   if (complet || !m.querySelector(".bar-compo-carte")) {
     m.innerHTML = `<div class="modal-content bar-compo-carte">
       <div class="bar-tete">
-        <h3>${BAR_TYPES[type].ico} ${barEsc(p.name)} : ${barEstRemplissage(p) ? "remplissage" : "flacon"} de ${C} ${u}</h3>
+        <h3>${BAR_TYPES[type].ico} ${barEsc(p.name)} : ${kilo ? `${fmt(prixKg)} F le kilo, 1 kg minimum` : `${barEstRemplissage(p) ? "remplissage" : "flacon"} de ${C} ${u}`}</h3>
         <button type="button" class="secondary-btn small-btn" onclick="barFermer()">✕</button>
       </div>
-      <p class="help-text" style="margin:4px 0 0;">Choisis une ou plusieurs références. Le flacon peut être vendu sans être tout à fait plein.</p>
+      <p class="help-text" style="margin:4px 0 0;">${kilo ? "Choisis une ou plusieurs références (en grammes). Le total doit faire au moins 1 kg ; le prix suit le poids." : "Choisis une ou plusieurs références. Le flacon peut être vendu sans être tout à fait plein."}</p>
       <div class="bar-jauge" id="bar-jauge"></div>
       <div class="bar-total"><span id="bar-rempli"></span><span id="bar-reste"></span></div>
       <div id="bar-lignes"></div>
@@ -249,8 +259,13 @@ function barDessinerCompo(complet) {
   }
   const couleurDe = (c) => barCouleur(bar.refs.find((r) => r.id === c.ref) || {});
   m.querySelector("#bar-jauge").innerHTML = bar.compo.map((c) => `<div style="width:${(c.ml / C) * 100}%;background:${couleurDe(c)}">${c.ml / C >= 0.16 ? c.ml + " " + u : ""}</div>`).join("");
+  if (kilo) {
+    m.querySelector("#bar-rempli").innerHTML = `Total : <strong class="${reste === 0 ? "ok" : ""}">${fmt(total)} g (${barKg(total)})</strong> → <strong>${fmt(barPrixKilo(prixKg, total))} F</strong>`;
+    m.querySelector("#bar-reste").innerHTML = reste > 0 ? `Encore <strong>${fmt(reste)} g</strong> pour le minimum de 1 kg` : `<strong class="ok">✅ 1 kg minimum atteint</strong> (tu peux encore en ajouter)`;
+  } else {
   m.querySelector("#bar-rempli").innerHTML = `Rempli : <strong class="${reste === 0 ? "ok" : ""}">${total} / ${C} ${u}</strong>`;
   m.querySelector("#bar-reste").innerHTML = reste > 0 ? `Reste à remplir : <strong>${reste} ${u}</strong>` : `<strong class="ok">✅ Plein</strong>`;
+  }
   m.querySelector("#bar-lignes").innerHTML = bar.compo.map((c, i) => {
     const r = bar.refs.find((x) => x.id === c.ref);
     const d = r ? barDispo(r) : 0;
@@ -258,10 +273,15 @@ function barDessinerCompo(complet) {
       <div class="nom">${barEsc(c.nom)}<br><small>${d === Infinity ? "bouteille pas encore mesurée" : `il restera ${fmt(d)} ${u} dans la bouteille`}</small></div>
       <span class="ml">${c.ml} ${u}</span><button type="button" onclick="bar.compo.splice(${i},1);barDessinerCompo()">✕</button></div>`;
   }).join("");
-  m.querySelector("#bar-choix").classList.toggle("hidden", reste <= 0);
+  m.querySelector("#bar-choix").classList.toggle("hidden", !kilo && reste <= 0);
   const ok = m.querySelector("#bar-ok");
+  if (kilo) {
+    ok.disabled = total < BAR_KILO_MIN;
+    ok.textContent = total <= 0 ? "Choisis au moins une référence" : total < BAR_KILO_MIN ? `Minimum 1 kg (encore ${fmt(reste)} g)` : `🛒 Mettre au panier : ${barKg(total)} = ${fmt(barPrixKilo(prixKg, total))} F`;
+  } else {
   ok.disabled = total <= 0;
   ok.textContent = total <= 0 ? "Choisis au moins une référence" : reste > 0 ? `🛒 Mettre au panier (${total} ${u} sur ${C})` : "🛒 Mettre au panier";
+  }
   barDessinerRefs();
   barDessinerQte();
 }
@@ -290,7 +310,8 @@ function barChoisir(id) {
   const r = bar.refs.find((x) => x.id === id);
   if (!r) return;
   bar.choisie = id;
-  const reste = barContenance(barProduit()) - barRempli();
+  const pK = barProduit();
+  const reste = barAuKilo(pK) ? (BAR_KILO_MIN - barRempli() > 0 ? BAR_KILO_MIN - barRempli() : 250) : barContenance(pK) - barRempli();
   const ml = document.getElementById("bar-ml");
   if (ml) ml.value = Math.min(reste, barDispo(r));
   barDessinerRefs();
@@ -303,12 +324,14 @@ function barDessinerQte() {
   const r = bar.refs.find((x) => x.id === bar.choisie);
   if (!r) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
-  const C = barContenance(barProduit()), reste = C - barRempli(), d = barDispo(r), u = barU(r.type);
+  const kilo = barAuKilo(barProduit());
+  const C = kilo ? Infinity : barContenance(barProduit()), d = barDispo(r), u = barU(r.type);
+  const reste = kilo ? Math.max(0, BAR_KILO_MIN - barRempli()) : C - barRempli();
   document.getElementById("bar-qte-nom").textContent = r.nom;
-  const base = C <= 10 ? [1, 2, 3, 5] : C <= 30 ? [5, 10, 15, 20] : C <= 60 ? [5, 10, 15, 20, 25, 30, 40] : [25, 50, 75, 100];
-  const opts = [...new Set([...base, reste])].filter((x) => x > 0 && x <= reste).sort((a, b) => a - b);
+  const base = kilo ? [100, 250, 500, 1000] : C <= 10 ? [1, 2, 3, 5] : C <= 30 ? [5, 10, 15, 20] : C <= 60 ? [5, 10, 15, 20, 25, 30, 40] : [25, 50, 75, 100];
+  const opts = [...new Set([...base, reste])].filter((x) => x > 0 && (kilo || x <= reste)).sort((a, b) => a - b);
   const v = Number(document.getElementById("bar-ml").value) || 0;
-  document.getElementById("bar-ml-btns").innerHTML = opts.map((x) => `<button type="button" class="${x === v ? "actif" : ""}" ${x > d ? "disabled" : ""} onclick="document.getElementById('bar-ml').value=${x};barDessinerQte()">${x === reste ? `${x} ${u} (tout le reste)` : x + " " + u}</button>`).join("");
+  document.getElementById("bar-ml-btns").innerHTML = opts.map((x) => `<button type="button" class="${x === v ? "actif" : ""}" ${x > d ? "disabled" : ""} onclick="document.getElementById('bar-ml').value=${x};barDessinerQte()">${x === reste ? `${x} ${u} (${kilo ? "pour 1 kg" : "tout le reste"})` : x + " " + u}</button>`).join("");
   barMajEffet();
 }
 function barMajEffet() {
@@ -324,7 +347,8 @@ function barAjouterLigne() {
   const r = bar.refs.find((x) => x.id === bar.choisie);
   if (!r) return;
   const v = Math.round(Number(document.getElementById("bar-ml").value) || 0);
-  const reste = barContenance(barProduit()) - barRempli(), u = barU(r.type);
+  const kilo = barAuKilo(barProduit());
+  const reste = kilo ? Infinity : barContenance(barProduit()) - barRempli(), u = barU(r.type);
   if (v <= 0) return alert(`Indique un nombre de ${u}.`);
   if (v > reste) return alert(`Il ne reste que ${reste} ${u} à remplir.`);
   if (v > barDispo(r)) return alert(`Il ne reste que ${fmt(barDispo(r))} ${u} de ${r.nom}.`);
@@ -339,10 +363,12 @@ function barMettreAuPanier() {
   const p = barProduit();
   const total = barRempli();
   if (!p || total <= 0) return;
-  const C = barContenance(p), u = barU(barTypeProduit(p));
-  // stock de flacons (le produit « Bar à … » garde son stock de flacons vides)
+  const kilo = barAuKilo(p);
+  const C = kilo ? null : barContenance(p), u = barU(barTypeProduit(p));
+  if (kilo && total < BAR_KILO_MIN) return alert(`Minimum 1 kg : il manque ${fmt(BAR_KILO_MIN - total)} g.`);
+  // stock de flacons (le produit « Bar à … » garde son stock de flacons vides) ; au kilo : pas de flacon, pas de blocage
   const deja = cart.filter((i) => i.productId === p.id).reduce((s, i) => s + i.qty, 0);
-  if (!(typeof isServiceProduct === "function" && isServiceProduct(p)) && deja + 1 > (Number(p.stock) || 0)) {
+  if (!kilo && !(typeof isServiceProduct === "function" && isServiceProduct(p)) && deja + 1 > (Number(p.stock) || 0)) {
     return alert(barEstRemplissage(p)
       ? `Le stock du produit « ${p.name} » est à ${p.stock}. Un remplissage n'utilise pas de flacon : mets son stock à 999999 dans Pro → 📦 Produits (comme Couture), il ne sera plus jamais bloqué.`
       : `Stock insuffisant : il ne reste que ${p.stock} flacon(s) « ${p.name} ».`);
@@ -352,9 +378,16 @@ function barMettreAuPanier() {
   if (document.getElementById("wholesale-mode")?.checked) {
     if (typeof grosPret === "function" && !grosPret()) return;
     const propose = typeof grosPrixPropose === "function" ? grosPrixPropose(p) : p.price;
-    const custom = Number(prompt(`Prix unitaire (gros) pour ${p.name} (FCFA) :`, propose));
+    const custom = Number(prompt(kilo ? `Prix du KILO (gros) pour ${p.name} (FCFA) :` : `Prix unitaire (gros) pour ${p.name} (FCFA) :`, propose));
     if (!custom || custom <= 0) return;
     prix = custom; gros = true;
+  }
+  if (kilo) {
+    // prix de la ligne = poids × prix du kilo (quantité 1)
+    cart.push({ productId: p.id, name: p.name, basePrice: barPrixKilo(p.price, total), price: barPrixKilo(prix, total), qty: 1, wholesale: gros, compo: bar.compo.map((c) => ({ ...c })), barType: barTypeProduit(p), barContenance: null, barKilo: true, barPrixKg: prix });
+    barFermer();
+    renderCart();
+    return;
   }
   if (total < C && !confirm(`Pas plein : ${total} ${u} sur ${C} ${u}.\n\nLe mettre quand même au panier à ${fmt(prix)} FCFA ?`)) return;
   cart.push({ productId: p.id, name: p.name, basePrice: p.price, price: prix, qty: 1, wholesale: gros, compo: bar.compo.map((c) => ({ ...c })), barType: barTypeProduit(p), barContenance: C });
@@ -367,6 +400,7 @@ const BAR_TICKETS_KEY = "bsk_bar_tickets"; // { idVente: [texte | null, …] } (
 function barTexteCompo(l) {
   const rempli = l.compo.reduce((s, c) => s + c.ml, 0);
   const u = barU(l.barType);
+  if (l.barKilo) return l.compo.map((c) => `${c.ml} ${u} ${c.nom}`).join(" + ") + ` = ${barKg(rempli)} à ${fmt(l.barPrixKg)} F/kg`;
   return l.compo.map((c) => `${c.ml} ${u} ${c.nom}`).join(" + ") + (l.barContenance && rempli < l.barContenance ? ` (${rempli}/${l.barContenance} ${u})` : "");
 }
 function barNoterTicket(venteId, textes) {
@@ -430,7 +464,7 @@ function barApresVente(lignes, venteId, motifBase) {
         const label = input.closest("label");
         if (label) { const br = label.nextElementSibling; label.remove(); if (br && br.tagName === "BR") br.remove(); }
         const btn = carte.querySelector("button");
-        if (btn) { btn.textContent = `${BAR_TYPES[t].ico} Composer (${barContenance(p)} ${barU(t)})`; btn.removeAttribute("onclick"); btn.onclick = () => barOuvrir(p.id); }
+        if (btn) { btn.textContent = barAuKilo(p) ? `${BAR_TYPES[t].ico} Composer (au kilo, 1 kg min.)` : `${BAR_TYPES[t].ico} Composer (${barContenance(p)} ${barU(t)})`; btn.removeAttribute("onclick"); btn.onclick = () => barOuvrir(p.id); }
         carte.classList.add("bar-carte");
       });
     };
@@ -550,7 +584,7 @@ function barRendreVue() {
   const compte = (k, L) => L.filter((r) => barNiveau(r)[0] === k).length;
   const mesurees = refs.filter((r) => r.ml !== null && r.ml !== undefined);
   const total = mesurees.reduce((s, r) => s + r.ml, 0);
-  const contenances = [...new Set((products || []).filter((p) => barTypeProduit(p) === t).map(barContenance))].sort((a, b) => b - a);
+  const contenances = [...new Set((products || []).filter((p) => barTypeProduit(p) === t && !barAuKilo(p)).map(barContenance))].sort((a, b) => b - a);
   const flaconRef = contenances[0] || BAR_FORMAT_DEFAUT[t] || 50;
   const ruptures = refs.filter((r) => barNiveau(r)[0] === "out"), bientot = refs.filter((r) => barNiveau(r)[0] === "half");
   const liste = refs.filter((r) => !q || barNorm(r.nom).includes(q))
@@ -608,7 +642,7 @@ function barRendreVue() {
     <details class="payment-section" style="margin-top:12px;">
       <summary>⚙️ Contenance des flacons</summary>
       <p class="help-text">Lue dans le nom du produit (ex : « Bar à Parfum 10ml » → 10 ml), sinon : parfum 50 ml, musc 30 ml, thiouraye 150 g. Pour un autre format, crée le produit dans Pro → 📦 Produits (ex : « Bar à Musc 10ml »).</p>
-      ${(products || []).filter((p) => barTypeProduit(p)).map((p) => `<div class="bar-contenance"><span>${BAR_TYPES[barTypeProduit(p)].ico} ${barEsc(p.name)}</span>
+      ${(products || []).filter((p) => barTypeProduit(p) && !barAuKilo(p)).map((p) => `<div class="bar-contenance"><span>${BAR_TYPES[barTypeProduit(p)].ico} ${barEsc(p.name)}</span>
         <input type="number" min="1" value="${barContenance(p)}" onchange="barChangerContenance(${p.id}, this.value)" inputmode="numeric" /> ${barU(barTypeProduit(p))}</div>`).join("") || `<p class="help-text">Aucun produit « Bar à … » dans la caisse.</p>`}
     </details>
 
@@ -641,7 +675,7 @@ function barTableHtml(liste, contenances) {
 function barRendreTable() {
   const q = barNorm(bar.recherche);
   const t = bar.type;
-  const contenances = [...new Set((products || []).filter((p) => barTypeProduit(p) === t).map(barContenance))].sort((a, b) => b - a);
+  const contenances = [...new Set((products || []).filter((p) => barTypeProduit(p) === t && !barAuKilo(p)).map(barContenance))].sort((a, b) => b - a);
   const liste = barRefsType(t).filter((r) => !q || barNorm(r.nom).includes(q))
     .sort((a, b) => (a.ml === null) - (b.ml === null) || (a.ml ?? 0) - (b.ml ?? 0) || a.nom.localeCompare(b.nom, "fr"));
   const el = document.getElementById("bar-table");
