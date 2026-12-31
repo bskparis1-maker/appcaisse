@@ -1,21 +1,19 @@
 // =====================================================================
 // ================== 🗓️ PLANNING & ABSENCES (Pro, 31/12) ==================
 // =====================================================================
-// • Planning de la semaine : un créneau par employé et par jour (☀️ Matin, 🌙 Soir, 🕘 Journée, 💤 Repos).
+// • Planning TYPE : une seule semaine, toujours la même. En colonnes les 7 jours, en lignes les 24 heures.
+//   On ajoute des blocs d'heures (employé + jours + de… à…) : chaque employé a sa couleur, ses blocs s'affichent sur la grille.
 // • Absences : non justifiée, maladie / justifiée, congé / permission, retard. Chacune « payée » ou « non payée ».
 // • Fiche de paie (Documents & paie) : TOUTES les absences du mois sont listées sur la fiche, même payées ;
 //   les jours NON payés remplissent tout seuls « Jours d'absence non payés » (modifiable).
 // Employés = ceux de « 📄 Documents & paie ». Enregistrement dans Google Sheets, onglet « RH_Documents »
-// (types « planning », « planning-reglages », « absence ») avec les actions RH déjà installées :
+// (ligne « PLAN-TYPE » de type « planning », et types « absence ») avec les actions RH déjà installées :
 // rien à changer dans Code.gs ni dans app.js / rh.js. Fichier chargé après rh.js.
 
 const PL_JOURS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
-const PL_CRENEAUX_DEFAUT = {
-  M: { ico: "☀️", lib: "Matin", h: "9h – 15h" },
-  S: { ico: "🌙", lib: "Soir", h: "15h – 21h" },
-  J: { ico: "🕘", lib: "Journée", h: "9h – 21h" },
-  R: { ico: "💤", lib: "Repos", h: "" }
-};
+const PL_JOURS_LONGS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+const PL_COULEURS = ["#e11d48", "#2563eb", "#16a34a", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#9333ea", "#ea580c"];
+const PL_H = 30; // hauteur d'une heure (px) sur la grille
 const PL_ABS = {
   NJ: { ico: "❌", lib: "Absence non justifiée", paye: false },
   MAL: { ico: "🤒", lib: "Maladie / justifiée", paye: true },
@@ -24,39 +22,73 @@ const PL_ABS = {
 };
 const PL_TYPES_CACHES = ["planning", "planning-reglages", "absence"];
 
-const pl = { lundi: "", moisAbs: "", timer: null, statut: "", absType: "NJ", copie: null };
+const PL_CSS_GRILLE = `
+  .pl-grille { font-family: inherit; }
+  .pl-entete { display: grid; grid-template-columns: 44px repeat(7, 1fr); background: #f3f4f6; border-bottom: 1px solid #d1d5db; }
+  .pl-entete div { text-align: center; font-weight: 700; font-size: 13px; padding: 6px 2px; }
+  .pl-corps { display: grid; grid-template-columns: 44px repeat(7, 1fr); position: relative; }
+  .pl-heures { position: relative; }
+  .pl-heure { position: absolute; right: 4px; font-size: 11px; color: #6b7280; transform: translateY(-1px); }
+  .pl-col { position: relative; border-left: 1px solid #e5e7eb; background-image: repeating-linear-gradient(to bottom, #e5e7eb 0, #e5e7eb 1px, transparent 1px, transparent ${PL_H}px); }
+  .pl-evt { position: absolute; color: #fff; border-radius: 6px; padding: 2px 4px; font-size: 11.5px; line-height: 1.2; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.25); box-sizing: border-box; z-index: 2; }
+  .pl-evt strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pl-evt span { display: block; opacity: .9; }
+`;
+
+const pl = { moisAbs: "", statut: "", absType: "NJ", edition: null, prerempli: null };
 
 // ---------- dates ----------
 const plYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const plDate = (ymd) => new Date(String(ymd).slice(0, 10) + "T12:00:00");
 const plAjout = (ymd, n) => { const d = plDate(ymd); d.setDate(d.getDate() + n); return plYmd(d); };
 function plLundiDe(ymd) { const d = plDate(ymd); const j = (d.getDay() + 6) % 7; d.setDate(d.getDate() - j); return plYmd(d); }
-const plSemaine = (lundi) => PL_JOURS.map((_, i) => plAjout(lundi, i));
+const plJourSemaine = (ymd) => (plDate(ymd).getDay() + 6) % 7; // 0 = lundi
 const plCourt = (ymd) => plDate(ymd).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
-const plLong = (ymd) => plDate(ymd).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 const plAuj = () => (typeof todayLocalStr === "function" ? todayLocalStr() : plYmd(new Date()));
 function plJoursEntre(du, au) { const L = []; let d = du; let n = 0; while (d <= au && n++ < 370) { L.push(d); d = plAjout(d, 1); } return L; }
+// heures « 09:30 » <-> minutes
+const plMin = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+const plHeure = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+const plH = (t) => { const m = plMin(t); return `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}`; };
+const plDuree = (b) => { const d = plMin(b.fin) - plMin(b.debut); return d > 0 ? d : d + 1440; }; // fin avant début = jusqu'au lendemain
 
 // ---------- données (dans rh.documents) ----------
 const plEsc = (v) => (typeof rhEsc === "function" ? rhEsc(v) : String(v ?? ""));
 const plActifs = () => (rh.employes || []).filter((e) => e.actif !== false);
-const plDocPlanning = (lundi) => (rh.documents || []).find((d) => d.id === "PLAN-" + lundi);
-const plGrille = (lundi) => JSON.parse(JSON.stringify((plDocPlanning(lundi) || {}).data?.grille || {}));
-function plCreneaux() {
-  const d = (rh.documents || []).find((x) => x.id === "PLAN-CRENEAUX");
-  const c = JSON.parse(JSON.stringify(PL_CRENEAUX_DEFAUT));
-  const h = (d && d.data && d.data.heures) || {};
-  Object.keys(c).forEach((k) => { if (h[k] !== undefined) c[k].h = h[k]; });
-  return c;
+const plDocType = () => (rh.documents || []).find((d) => d.id === "PLAN-TYPE");
+function plType() {
+  const d = plDocType();
+  const data = (d && d.data) || {};
+  return { blocs: Array.isArray(data.blocs) ? data.blocs.map((b) => ({ ...b })) : [], couleurs: { ...(data.couleurs || {}) } };
+}
+function plCouleur(empId, T) {
+  T = T || plType();
+  if (T.couleurs[empId]) return T.couleurs[empId];
+  const i = Math.max(0, (rh.employes || []).findIndex((e) => String(e.id) === String(empId)));
+  return PL_COULEURS[i % PL_COULEURS.length];
+}
+const plNomEmp = (id) => { const e = (rh.employes || []).find((x) => String(x.id) === String(id)); return e ? e.nom : "?"; };
+// morceaux affichés : un bloc qui finit après minuit continue le lendemain
+function plMorceaux(T) {
+  const L = [];
+  T.blocs.forEach((b) => {
+    if (!plActifs().some((e) => String(e.id) === String(b.emp))) return;
+    const d = plMin(b.debut), f = plMin(b.fin);
+    if (f > d) L.push({ b, jour: b.jour, de: d, a: f });
+    else { L.push({ b, jour: b.jour, de: d, a: 1440 }); if (f > 0) L.push({ b, jour: (b.jour + 1) % 7, de: 0, a: f, suite: true }); }
+  });
+  return L;
+}
+// l'employé travaille-t-il ce jour-là d'après le planning type ? (sans planning pour lui : oui)
+function plTravailleLe(empId, ymd) {
+  const T = plType();
+  const siens = T.blocs.filter((b) => String(b.emp) === String(empId));
+  if (!siens.length) return true;
+  return siens.some((b) => b.jour === plJourSemaine(ymd));
 }
 const plAbsences = () => (rh.documents || []).filter((d) => d.type === "absence");
 function plAbsencesDuJour(empId, ymd) {
   return plAbsences().filter((a) => String(a.employeId) === String(empId) && a.data && a.data.du <= ymd && (a.data.au || a.data.du) >= ymd);
-}
-// créneau prévu pour un employé un jour donné (planning de la semaine de ce jour)
-function plCreneauDe(empId, ymd) {
-  const g = (plDocPlanning(plLundiDe(ymd)) || {}).data?.grille || {};
-  return (g[empId] || {})[ymd] || "";
 }
 // absences du mois (rattachées au mois de leur 1er jour)
 function plAbsencesMois(empId, mois) {
@@ -85,12 +117,22 @@ async function plEnregistrerDoc(doc) {
   return r.doc;
 }
 function plStatut(t) { pl.statut = t; const el = document.getElementById("pl-statut"); if (el) el.innerHTML = t; }
+async function plSauverType(T, msg) {
+  const ancien = plDocType();
+  const doc = { ...(ancien || {}), id: "PLAN-TYPE", type: "planning", date: new Date().toISOString(), employeId: "equipe", employeNom: "Équipe", montant: 0, data: { blocs: T.blocs, couleurs: T.couleurs } };
+  // affiché tout de suite, même si Google Sheets est lent
+  if (ancien) ancien.data = doc.data; else rh.documents.push({ ...doc });
+  rhEcrireLocal();
+  plRendreSemaine();
+  plStatut("⏳ Enregistrement…");
+  try { await plEnregistrerDoc(doc); plStatut(`<span class="text-pos">✅ ${msg || "Planning enregistré"} dans Google Sheets</span>`); }
+  catch (e) { plStatut(`<span class="text-neg">⚠️ Pas enregistré dans Google Sheets (${plEsc(e.message)}). Gardé sur cet appareil : refais un changement plus tard.</span>`); }
+}
 
 // =====================================================================
 // Onglet Pro → 🗓️ Planning
 // =====================================================================
 async function plOuvrir() {
-  if (!pl.lundi) pl.lundi = plLundiDe(plAuj());
   if (!pl.moisAbs) pl.moisAbs = plAuj().slice(0, 7);
   if (!(rh.employes || []).length && typeof rhLireLocal === "function") rhLireLocal();
   plRendre();
@@ -107,169 +149,170 @@ async function plOuvrir() {
 function plRendre() {
   const box = document.getElementById("planning-content");
   if (!box || box.classList.contains("hidden")) return;
-  const emps = plActifs();
-  if (!emps.length) {
+  if (!plActifs().length) {
     box.innerHTML = `<p id="pl-statut" class="help-text">${pl.statut}</p><div class="task-empty">Aucun employé. Ajoute d'abord ton équipe dans <strong>Pro → 📄 Documents & paie</strong>.</div>
       <button class="secondary-btn" onclick="showView('rh')">📄 Aller à Documents & paie</button>`;
     return;
   }
   box.innerHTML = `<p id="pl-statut" class="help-text" style="margin-top:0;">${pl.statut}</p>
-    <div class="pl-bloc"><h3 style="margin-top:0;">🗓️ Planning de la semaine</h3><div id="pl-semaine"></div></div>
+    <div class="pl-bloc"><h3 style="margin-top:0;">🗓️ Planning de la semaine <small class="help-text">(le même toutes les semaines)</small></h3><div id="pl-semaine"></div></div>
     <div class="pl-bloc"><h3 style="margin-top:0;">🚫 Absences & retards</h3><div id="pl-absences"></div></div>`;
   plRendreSemaine();
   plRendreAbsences();
+  // la grille démarre vers 7 h
+  const sc = document.getElementById("pl-scroll"); if (sc) sc.scrollTop = 7 * PL_H;
+}
+
+// grille : 7 colonnes (jours) × 24 lignes (heures) ; interactive = clics pour ajouter / modifier
+function plGrilleHtml(T, interactive, h0 = 0, h1 = 24) {
+  const lo = h0 * 60, hi = h1 * 60, n = h1 - h0;
+  const M = plMorceaux(T).map((m) => ({ ...m, de: Math.max(m.de, lo), a: Math.min(m.a, hi) })).filter((m) => m.a > m.de);
+  const colonnes = PL_JOURS.map((_, j) => {
+    const L = M.filter((m) => m.jour === j).sort((a, b) => a.de - b.de || b.a - a.a);
+    // blocs qui se chevauchent : côte à côte
+    const groupes = []; let g = null;
+    L.forEach((m) => { if (!g || m.de >= g.fin) { g = { fin: m.a, items: [] }; groupes.push(g); } g.fin = Math.max(g.fin, m.a); g.items.push(m); });
+    groupes.forEach((gr) => {
+      const voies = [];
+      gr.items.forEach((m) => { let v = voies.findIndex((fin) => fin <= m.de); if (v < 0) { v = voies.length; voies.push(0); } voies[v] = m.a; m.voie = v; });
+      gr.items.forEach((m) => (m.nbVoies = voies.length));
+    });
+    const blocs = L.map((m) => {
+      const c = plCouleur(m.b.emp, T);
+      const haut = (m.a - m.de) / 60 * PL_H;
+      return `<div class="pl-evt" style="top:${(m.de - lo) / 60 * PL_H}px;height:${Math.max(haut, 14)}px;left:calc(${(m.voie / m.nbVoies) * 100}% + 1px);width:calc(${100 / m.nbVoies}% - 2px);background:${c};"
+        ${interactive ? `onclick="event.stopPropagation();plModifierBloc('${plEsc(m.b.id)}')"` : ""} title="${plEsc(plNomEmp(m.b.emp))} ${plH(m.b.debut)}–${plH(m.b.fin)}">
+        <strong>${plEsc(plNomEmp(m.b.emp))}</strong>${haut >= 28 ? `<span>${m.suite ? "↳ " : ""}${plH(m.b.debut)}–${plH(m.b.fin)}</span>` : ""}</div>`;
+    }).join("");
+    const cases = interactive ? Array.from({ length: n }, (_, i) => `<div class="pl-case" style="top:${i * PL_H}px;" onclick="plCliquerCase(${j},${h0 + i})"></div>`).join("") : "";
+    return `<div class="pl-col" style="height:${n * PL_H}px;">${cases}${blocs}</div>`;
+  }).join("");
+  const heures = Array.from({ length: n }, (_, i) => `<div class="pl-heure" style="top:${i * PL_H}px;">${h0 + i}h</div>`).join("");
+  return `<div class="pl-grille">
+    <div class="pl-entete"><div></div>${PL_JOURS_LONGS.map((j) => `<div>${j}</div>`).join("")}</div>
+    <div class="pl-corps" style="height:${n * PL_H}px;"><div class="pl-heures">${heures}</div>${colonnes}</div>
+  </div>`;
+}
+
+function plOptionsHeures(sel, fin) {
+  const L = [];
+  for (let m = fin ? 30 : 0; m <= (fin ? 1440 : 1410); m += 30) L.push(m);
+  return L.map((m) => `<option value="${plHeure(m)}" ${plHeure(m) === sel ? "selected" : ""}>${plH(plHeure(m))}</option>`).join("");
 }
 
 function plRendreSemaine() {
   const box = document.getElementById("pl-semaine");
   if (!box) return;
-  const C = plCreneaux();
-  const jours = plSemaine(pl.lundi);
-  const g = plGrille(pl.lundi);
+  const T = plType();
   const emps = plActifs();
-  const auj = plAuj();
-  const opt = (v) => `<option value="">—</option>` + Object.keys(C).map((k) => `<option value="${k}" ${v === k ? "selected" : ""}>${C[k].ico} ${C[k].lib}</option>`).join("");
-  const ligne = (e) => {
-    let nb = 0;
-    const cases = jours.map((j) => {
-      const v = (g[e.id] || {})[j] || "";
-      if (v && v !== "R") nb++;
-      const abs = plAbsencesDuJour(e.id, j);
-      return `<td class="${j === auj ? "pl-auj" : ""} pl-c-${v || "vide"}">
-        <select class="pl-sel" data-emp="${plEsc(e.id)}" data-jour="${j}" onchange="plChanger(this)">${opt(v)}</select>
-        ${abs.map((a) => `<div class="pl-badge" title="${plEsc(a.data.note || "")}">${PL_ABS[a.data.type]?.ico || "🚫"} ${plEsc(a.data.type === "RET" ? (a.data.minutes || 0) + " min" : PL_ABS[a.data.type]?.lib.split(" ")[0] || "Absent")}</div>`).join("")}
-      </td>`;
-    }).join("");
-    return `<tr><th class="pl-nom">${plEsc(e.nom)}<small>${plEsc(e.poste || "")}</small></th>${cases}<td class="pl-nb">${nb}</td></tr>`;
-  };
-  const couverture = jours.map((j) => {
-    const n = { M: 0, S: 0, J: 0 };
-    emps.forEach((e) => { const v = (g[e.id] || {})[j]; if (n[v] !== undefined && !plAbsencesDuJour(e.id, j).some((a) => a.data.type !== "RET")) n[v]++; });
-    const matin = n.M + n.J, soir = n.S + n.J;
-    return `<td class="${j === auj ? "pl-auj" : ""}"><span class="${matin ? "" : "text-neg"}">☀️${matin}</span> <span class="${soir ? "" : "text-neg"}">🌙${soir}</span></td>`;
-  }).join("");
+  const ed = pl.edition ? T.blocs.find((b) => b.id === pl.edition) : null;
+  const pre = ed || pl.prerempli || {};
+  const empSel = pre.emp || (emps[0] && emps[0].id);
+  const joursSel = ed ? [ed.jour] : pre.jours || [];
+  // heures par employé (semaine)
+  const heures = {};
+  T.blocs.forEach((b) => { heures[b.emp] = (heures[b.emp] || 0) + plDuree(b); });
+  // absents cette semaine
+  const lundi = plLundiDe(plAuj());
+  const semaine = PL_JOURS.map((_, i) => plAjout(lundi, i));
+  const absents = plAbsences().filter((a) => a.data && a.data.type !== "RET" && a.data.du <= semaine[6] && (a.data.au || a.data.du) >= semaine[0]);
   box.innerHTML = `
-    <div class="pl-nav">
-      <button class="secondary-btn small-btn" onclick="plSemaineVers(-7)">◀</button>
-      <strong>Semaine du ${plCourt(jours[0])} au ${plCourt(jours[6])} ${plDate(jours[6]).getFullYear()}</strong>
-      <button class="secondary-btn small-btn" onclick="plSemaineVers(7)">▶</button>
-      ${pl.lundi !== plLundiDe(auj) ? `<button class="secondary-btn small-btn" onclick="pl.lundi=plLundiDe(plAuj());plRendreSemaine()">Cette semaine</button>` : ""}
+    <div class="pl-legende">${emps.map((e) => `<label class="pl-pastille" title="Changer la couleur">
+        <input type="color" value="${plCouleur(e.id, T)}" onchange="plChangerCouleur('${plEsc(e.id)}', this.value)" />
+        <span style="background:${plCouleur(e.id, T)}"></span>${plEsc(e.nom)} <small>${heures[e.id] ? (Math.round(heures[e.id] / 6) / 10).toString().replace(".", ",") + " h / sem." : "pas d'heures"}</small></label>`).join("")}</div>
+    ${absents.length ? `<div class="pl-absents">🚫 Cette semaine : ${absents.map((a) => `${plEsc(plNomEmp(a.employeId))} – ${PL_ABS[a.data.type]?.ico || ""} ${plEsc(plDatesAbs(a.data))}`).join(" • ")}</div>` : ""}
+
+    <div class="pl-form ${ed ? "pl-form-edit" : ""}">
+      <strong>${ed ? "✏️ Modifier ce bloc" : "➕ Ajouter des heures de travail"}</strong>
+      <div class="pl-form-ligne">
+        <label>Employé<select id="pl-b-emp">${emps.map((e) => `<option value="${plEsc(e.id)}" ${String(e.id) === String(empSel) ? "selected" : ""}>${plEsc(e.nom)}</option>`).join("")}</select></label>
+        <label>De<select id="pl-b-de">${plOptionsHeures(pre.debut || "09:00", false)}</select></label>
+        <label>À<select id="pl-b-a">${plOptionsHeures(pre.fin || "15:00", true)}</select></label>
+      </div>
+      <div class="pl-jours">${PL_JOURS.map((j, i) => `<label><input type="checkbox" class="pl-b-jour" value="${i}" ${joursSel.includes(i) ? "checked" : ""}> ${j}</label>`).join("")}
+        ${ed ? "" : `<button type="button" class="secondary-btn small-btn" onclick="document.querySelectorAll('.pl-b-jour').forEach((c,i)=>c.checked=i<6)">Lun → Sam</button>`}</div>
+      <div class="cash-actions" style="margin-top:6px;">
+        <button class="primary-btn" style="margin-top:0;" onclick="plValiderBloc()">${ed ? "💾 Enregistrer" : "➕ Ajouter au planning"}</button>
+        ${ed ? `<button class="danger-btn" style="margin-top:0;" onclick="plSupprimerBloc('${plEsc(ed.id)}')">🗑️ Retirer ce bloc</button>` : ""}
+        ${ed || pl.prerempli ? `<button class="secondary-btn" style="margin-top:0;" onclick="pl.edition=null;pl.prerempli=null;plRendreSemaine()">Annuler</button>` : ""}
+      </div>
+      <small class="help-text">Astuce : clique sur une case vide de la grille pour choisir le jour et l'heure, ou sur un bloc pour le modifier. Une fin avant le début (ex. 20h → 2h) continue le lendemain.</small>
     </div>
-    <div class="table-wrapper"><table class="pl-table">
-      <thead><tr><th>Employé</th>${jours.map((j, i) => `<th class="${j === auj ? "pl-auj" : ""}">${PL_JOURS[i]}<small>${plCourt(j)}</small></th>`).join("")}<th title="Jours travaillés">Jours</th></tr></thead>
-      <tbody>${emps.map(ligne).join("")}
-        <tr class="pl-couv"><th>Présents <small>(sans les absents)</small></th>${couverture}<td></td></tr></tbody>
-    </table></div>
-    <p class="help-text">${Object.keys(C).filter((k) => C[k].h).map((k) => `${C[k].ico} ${C[k].lib} : ${plEsc(C[k].h)}`).join(" • ")} — chaque changement est enregistré tout seul.</p>
+
+    <div class="pl-scroll" id="pl-scroll">${plGrilleHtml(T, true)}</div>
     <div class="cash-actions">
-      <button class="secondary-btn" onclick="plCopierSemainePrecedente()">📋 Reprendre la semaine précédente</button>
       <button class="secondary-btn" onclick="plImprimer()">🖨️ Imprimer</button>
       <button class="secondary-btn" onclick="plCopierWhatsapp()">💬 Copier pour WhatsApp</button>
-      <button class="secondary-btn" onclick="plVider()">🧹 Vider la semaine</button>
-    </div>
-    <details class="pl-details"><summary>⚙️ Horaires des créneaux</summary>
-      <div class="form-grid">${["M", "S", "J"].map((k) => `<label>${C[k].ico} ${C[k].lib}<input id="pl-h-${k}" value="${plEsc(C[k].h)}" placeholder="Ex : 9h – 15h" /></label>`).join("")}</div>
-      <button class="primary-btn" onclick="plSauverHoraires()">💾 Enregistrer les horaires</button>
-    </details>`;
+    </div>`;
 }
 
-function plSemaineVers(n) { plFlush(); pl.lundi = plAjout(pl.lundi, n); plRendreSemaine(); }
-
-// changement d'une case : gardé tout de suite sur l'appareil, envoyé à Google Sheets 1,5 s après
-function plChanger(sel) {
-  const lundi = pl.lundi;
-  const doc = plDocPlanning(lundi) || { id: "PLAN-" + lundi, type: "planning", date: lundi + "T12:00:00", employeId: "equipe", employeNom: "Équipe", montant: 0, data: { lundi, grille: {} } };
-  if (!rh.documents.includes(doc)) rh.documents.push(doc);
-  doc.data = doc.data || { lundi, grille: {} };
-  doc.data.grille = doc.data.grille || {};
-  const g = doc.data.grille;
-  g[sel.dataset.emp] = g[sel.dataset.emp] || {};
-  if (sel.value) g[sel.dataset.emp][sel.dataset.jour] = sel.value; else delete g[sel.dataset.emp][sel.dataset.jour];
-  rhEcrireLocal();
-  sel.parentElement.className = sel.parentElement.className.replace(/pl-c-\S+/, "") + " pl-c-" + (sel.value || "vide");
-  plProgrammer(lundi);
-}
-function plProgrammer(lundi) {
-  clearTimeout(pl.timer);
-  pl.aEnvoyer = lundi;
-  plStatut("✏️ Modifications en cours…");
-  pl.timer = setTimeout(plFlush, 1500);
-}
-async function plFlush() {
-  clearTimeout(pl.timer);
-  const lundi = pl.aEnvoyer;
-  pl.aEnvoyer = null;
-  if (!lundi) return;
-  const doc = plDocPlanning(lundi);
-  if (!doc) return;
-  plStatut("⏳ Enregistrement…");
-  try {
-    await plEnregistrerDoc({ ...doc, data: { lundi, grille: doc.data.grille }, date: lundi + "T12:00:00" });
-    plStatut(`<span class="text-pos">✅ Planning enregistré dans Google Sheets</span>`);
-    plRendreSemaine();
-  } catch (e) {
-    plStatut(`<span class="text-neg">⚠️ Pas enregistré dans Google Sheets (${plEsc(e.message)}). Gardé sur cet appareil : refais un changement plus tard.</span>`);
-  }
-}
-
-async function plEcrireSemaine(grille, msg) {
-  const lundi = pl.lundi;
-  const ancien = plDocPlanning(lundi);
-  const doc = { ...(ancien || {}), id: "PLAN-" + lundi, type: "planning", date: lundi + "T12:00:00", employeId: "equipe", employeNom: "Équipe", montant: 0, data: { lundi, grille } };
-  plStatut("⏳ Enregistrement…");
-  try { await plEnregistrerDoc(doc); plStatut(`<span class="text-pos">✅ ${msg}</span>`); }
-  catch (e) { alert("⚠️ " + e.message); plStatut(`<span class="text-neg">⚠️ Pas enregistré.</span>`); }
+function plCliquerCase(jour, h) {
+  pl.edition = null;
+  pl.prerempli = { emp: document.getElementById("pl-b-emp")?.value, jours: [jour], debut: plHeure(h * 60), fin: plHeure(Math.min(1440, h * 60 + 6 * 60)) };
+  const sc = document.getElementById("pl-scroll")?.scrollTop;
   plRendreSemaine();
+  const s2 = document.getElementById("pl-scroll"); if (s2 && sc !== undefined) s2.scrollTop = sc;
+  document.querySelector(".pl-form")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
-function plCopierSemainePrecedente() {
-  const avant = plAjout(pl.lundi, -7);
-  const src = plGrille(avant);
-  if (!Object.keys(src).length) return alert("La semaine précédente est vide.");
-  const actuelle = plGrille(pl.lundi);
-  if (Object.values(actuelle).some((x) => Object.keys(x).length) && !confirm("Remplacer le planning de cette semaine par celui de la semaine précédente ?")) return;
-  const g = {};
-  Object.keys(src).forEach((emp) => {
-    g[emp] = {};
-    Object.keys(src[emp]).forEach((j) => { g[emp][plAjout(j, 7)] = src[emp][j]; });
-  });
-  plEcrireSemaine(g, "Semaine précédente reprise et enregistrée");
+function plModifierBloc(id) {
+  pl.edition = id; pl.prerempli = null;
+  const sc = document.getElementById("pl-scroll")?.scrollTop;
+  plRendreSemaine();
+  const s2 = document.getElementById("pl-scroll"); if (s2 && sc !== undefined) s2.scrollTop = sc;
+  document.querySelector(".pl-form")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
-function plVider() {
-  if (!confirm("Vider tout le planning de cette semaine ?")) return;
-  plEcrireSemaine({}, "Semaine vidée");
+function plChevauche(a, b) {
+  if (String(a.emp) !== String(b.emp)) return false;
+  const seg = (x) => { const d = x.jour * 1440 + plMin(x.debut); return [d, d + plDuree(x)]; };
+  const [a1, a2] = seg(a), [b1, b2] = seg(b);
+  return [0, 10080, -10080].some((o) => a1 < b2 + o && b1 + o < a2);
 }
-async function plSauverHoraires() {
-  const heures = {};
-  ["M", "S", "J"].forEach((k) => { heures[k] = (document.getElementById("pl-h-" + k)?.value || "").trim(); });
-  try {
-    await plEnregistrerDoc({ id: "PLAN-CRENEAUX", type: "planning-reglages", date: new Date().toISOString(), employeId: "equipe", employeNom: "Équipe", montant: 0, data: { heures } });
-    plRendreSemaine();
-    alert("✅ Horaires enregistrés.");
-  } catch (e) { alert("⚠️ " + e.message); }
+function plValiderBloc() {
+  const emp = document.getElementById("pl-b-emp").value;
+  const debut = document.getElementById("pl-b-de").value, fin = document.getElementById("pl-b-a").value;
+  const jours = [...document.querySelectorAll(".pl-b-jour:checked")].map((c) => Number(c.value));
+  if (!emp) return alert("Choisis un employé.");
+  if (!jours.length) return alert("Coche au moins un jour.");
+  if (plMin(debut) === plMin(fin) % 1440) return alert("L'heure de fin doit être différente de l'heure de début.");
+  const T = plType();
+  let nouveaux;
+  if (pl.edition) {
+    const b = T.blocs.find((x) => x.id === pl.edition);
+    if (!b) { pl.edition = null; return plRendreSemaine(); }
+    T.blocs = T.blocs.filter((x) => x.id !== pl.edition);
+    nouveaux = jours.map((j, i) => ({ id: i === 0 ? b.id : "B" + Date.now() + i, emp, jour: j, debut, fin: fin === "24:00" ? "24:00" : fin }));
+  } else {
+    nouveaux = jours.map((j, i) => ({ id: "B" + Date.now() + i, emp, jour: j, debut, fin }));
+  }
+  const conflits = nouveaux.filter((n) => T.blocs.some((b) => plChevauche(n, b)));
+  if (conflits.length && !confirm(`${plNomEmp(emp)} a déjà des heures qui se chevauchent le ${conflits.map((c) => PL_JOURS_LONGS[c.jour].toLowerCase()).join(", ")}. Ajouter quand même ?`)) return;
+  T.blocs.push(...nouveaux);
+  const modif = !!pl.edition;
+  pl.edition = null; pl.prerempli = null;
+  plSauverType(T, modif ? "Bloc modifié" : `${nouveaux.length} bloc(s) ajouté(s)`);
+}
+function plSupprimerBloc(id) {
+  const T = plType();
+  const b = T.blocs.find((x) => x.id === id);
+  if (!b || !confirm(`Retirer ${plNomEmp(b.emp)} le ${PL_JOURS_LONGS[b.jour].toLowerCase()} de ${plH(b.debut)} à ${plH(b.fin)} ?`)) return;
+  T.blocs = T.blocs.filter((x) => x.id !== id);
+  pl.edition = null;
+  plSauverType(T, "Bloc retiré");
+}
+function plChangerCouleur(empId, c) {
+  const T = plType();
+  T.couleurs[empId] = c;
+  plSauverType(T, "Couleur enregistrée");
 }
 
 // ---------- partage ----------
-function plTexteJour(j, g, C) {
-  const par = { M: [], S: [], J: [], R: [] };
-  const absents = [];
-  plActifs().forEach((e) => {
-    const abs = plAbsencesDuJour(e.id, j).filter((a) => a.data.type !== "RET");
-    if (abs.length) { absents.push(`${e.nom} (${PL_ABS[abs[0].data.type]?.lib || "absent"})`); return; }
-    const v = (g[e.id] || {})[j];
-    if (par[v]) par[v].push(e.nom);
-  });
-  return { par, absents };
-}
 function plCopierWhatsapp() {
-  const C = plCreneaux(), g = plGrille(pl.lundi), jours = plSemaine(pl.lundi);
-  const L = [`🗓️ *Planning ${(rh.reglages && rh.reglages.nom) || "BSK"}* – semaine du ${plCourt(jours[0])} au ${plCourt(jours[6])}`, ""];
-  jours.forEach((j) => {
-    const { par, absents } = plTexteJour(j, g, C);
-    const morceaux = ["M", "J", "S"].filter((k) => par[k].length).map((k) => `${C[k].ico} ${par[k].join(", ")}${C[k].h ? ` (${C[k].h})` : ""}`);
-    L.push(`*${plLong(j).replace(/^./, (c) => c.toUpperCase())}*`);
-    L.push(morceaux.length ? morceaux.join("\n") : "—");
-    if (par.R.length) L.push(`💤 Repos : ${par.R.join(", ")}`);
-    if (absents.length) L.push(`🚫 Absent : ${absents.join(", ")}`);
+  const T = plType();
+  const L = [`🗓️ *Planning ${(rh.reglages && rh.reglages.nom) || "BSK"}* (toutes les semaines)`, ""];
+  PL_JOURS_LONGS.forEach((jour, j) => {
+    const B = T.blocs.filter((b) => b.jour === j && plActifs().some((e) => String(e.id) === String(b.emp))).sort((a, b) => plMin(a.debut) - plMin(b.debut));
+    L.push(`*${jour}*`);
+    L.push(B.length ? B.map((b) => `• ${plNomEmp(b.emp)} : ${plH(b.debut)} – ${plH(b.fin)}`).join("\n") : "• fermé / personne");
     L.push("");
   });
   const texte = L.join("\n").trim();
@@ -278,27 +321,24 @@ function plCopierWhatsapp() {
   else prompt("Copie ce texte :", texte);
 }
 function plImprimer() {
-  const C = plCreneaux(), g = plGrille(pl.lundi), jours = plSemaine(pl.lundi);
+  const T = plType();
   const nom = (rh.reglages && rh.reglages.nom) || "BSK";
-  const lignes = plActifs().map((e) => `<tr><th>${plEsc(e.nom)}</th>${jours.map((j) => {
-    const abs = plAbsencesDuJour(e.id, j).filter((a) => a.data.type !== "RET");
-    if (abs.length) return `<td class="abs">${PL_ABS[abs[0].data.type]?.ico || ""} ${plEsc(PL_ABS[abs[0].data.type]?.lib || "Absent")}</td>`;
-    const v = (g[e.id] || {})[j];
-    return v ? `<td class="c-${v}">${C[v].ico} ${C[v].lib}${C[v].h ? `<br><small>${plEsc(C[v].h)}</small>` : ""}</td>` : "<td></td>";
-  }).join("")}</tr>`).join("");
+  // seulement les heures où quelqu'un travaille (au moins de 8 h à 20 h)
+  const M = plMorceaux(T);
+  const h0 = Math.min(8, ...M.map((m) => Math.floor(m.de / 60)));
+  const h1 = Math.max(20, ...M.map((m) => Math.ceil(m.a / 60)));
   const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Planning ${plEsc(nom)}</title><style>
-    @page { size: A4 landscape; margin: 12mm; } body { font-family: Arial, sans-serif; margin: 16px; }
-    h1 { font-size: 20px; margin: 0 0 12px; } table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #999; padding: 8px 6px; text-align: center; font-size: 13px; } thead th { background: #f3f4f6; }
-    tbody th { text-align: left; } .c-M { background: #fef9c3; } .c-S { background: #e0e7ff; } .c-J { background: #dcfce7; } .c-R { color: #888; } .abs { background: #fee2e2; }
-    .actions { text-align: center; margin: 10px; } @media print { .actions { display: none; } }
+    @page { size: A4 landscape; margin: 10mm; } body { font-family: Arial, sans-serif; margin: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    h1 { font-size: 18px; margin: 0 0 8px; } .legende { margin-bottom: 8px; font-size: 13px; } .legende span { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 4px 0 12px; vertical-align: -1px; }
+    .actions { text-align: center; margin: 8px; } @media print { .actions { display: none; } }
+    ${PL_CSS_GRILLE}
   </style></head><body><div class="actions"><button onclick="window.print()">🖨️ Imprimer</button></div>
-  <h1>🗓️ Planning ${plEsc(nom)} – semaine du ${plCourt(jours[0])} au ${plCourt(jours[6])} ${plDate(jours[6]).getFullYear()}</h1>
-  <table><thead><tr><th>Employé</th>${jours.map((j, i) => `<th>${PL_JOURS[i]} ${plCourt(j)}</th>`).join("")}</tr></thead><tbody>${lignes}</tbody></table></body></html>`;
+  <h1>🗓️ Planning ${plEsc(nom)} – toutes les semaines</h1>
+  <div class="legende">${plActifs().map((e) => `<span style="background:${plCouleur(e.id, T)}"></span>${plEsc(e.nom)}`).join("")}</div>
+  ${plGrilleHtml(T, false, h0, h1)}</body></html>`;
   const w = window.open("", "_blank");
   if (w) { w.document.write(html); w.document.close(); } else alert("Autorise les fenêtres (pop-up) pour imprimer.");
 }
-
 // =====================================================================
 // Absences
 // =====================================================================
@@ -324,7 +364,7 @@ function plRendreAbsences() {
       <label>Note (facultatif)<input id="pl-a-note" placeholder="${ret ? "Ex : transport" : "Ex : certificat médical"}" /></label>
     </div>
     ${ret ? "" : `<label class="pl-paye"><input type="checkbox" id="pl-a-paye" ${PL_ABS[t].paye ? "checked" : ""}> Absence payée (pas de retenue sur le salaire)</label>`}
-    <p class="help-text" style="margin:2px 0 6px;">Toutes les absences et retards apparaîtront sur la fiche de paie du mois, payés ou non. Seuls les jours d'absence <strong>non payés</strong> sont retenus sur le salaire (les retards sont seulement notés ; pour une retenue, utilise « Autre retenue » sur la fiche).${ret ? "" : " Les jours de 💤 Repos du planning ne sont pas comptés."}</p>
+    <p class="help-text" style="margin:2px 0 6px;">Toutes les absences et retards apparaîtront sur la fiche de paie du mois, payés ou non. Seuls les jours d'absence <strong>non payés</strong> sont retenus sur le salaire (les retards sont seulement notés ; pour une retenue, utilise « Autre retenue » sur la fiche).${ret ? "" : " Les jours où l\'employé ne travaille pas (planning) ne sont pas comptés."}</p>
     <button class="primary-btn" onclick="plAjouterAbsence()">➕ Noter ${ret ? "le retard" : "l'absence"}</button>
 
     <div class="pl-nav" style="margin-top:16px;">
@@ -357,7 +397,7 @@ function plAbsJours() {
   if (!auEl || !jEl || !du) return;
   if (!auEl.value || auEl.value < du) auEl.value = du;
   const emp = document.getElementById("pl-a-emp")?.value;
-  jEl.value = plJoursEntre(du, auEl.value).filter((j) => plCreneauDe(emp, j) !== "R").length;
+  jEl.value = plJoursEntre(du, auEl.value).filter((j) => plTravailleLe(emp, j)).length;
 }
 
 async function plAjouterAbsence() {
@@ -449,7 +489,6 @@ function plTableAbsFiche(L) {
   if (typeof showView === "function") {
     const avant = showView;
     window.showView = function (viewName) {
-      if (viewName !== "planning") plFlush();
       avant.apply(this, arguments);
       if (viewName === "planning" && typeof applyViewLock === "function" && applyViewLock("planning")) { rh.charge = false; plOuvrir(); }
     };
@@ -511,18 +550,28 @@ function plTableAbsFiche(L) {
   window.addEventListener("beforeunload", () => { if (pl.aEnvoyer) plFlush(); });
 
   const st = document.createElement("style");
-  st.textContent = `
+  st.textContent = PL_CSS_GRILLE + `
     .pl-bloc { border: 1px solid #e5e7eb; border-radius: 14px; padding: 12px; margin-bottom: 14px; background: #fff; }
     .pl-nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
-    .pl-table th, .pl-table td { text-align: center; padding: 6px 4px; vertical-align: top; }
-    .pl-table th small { display: block; font-weight: 400; color: #6b7280; font-size: 11px; }
-    .pl-table .pl-nom { text-align: left; white-space: nowrap; }
-    .pl-sel { padding: 6px 4px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 13px; max-width: 112px; background: #fff; }
-    .pl-c-M .pl-sel { background: #fef9c3; } .pl-c-S .pl-sel { background: #e0e7ff; } .pl-c-J .pl-sel { background: #dcfce7; } .pl-c-R .pl-sel { color: #9ca3af; }
-    .pl-auj { background: #fff7ed; }
-    .pl-badge { margin-top: 3px; font-size: 11px; background: #fee2e2; color: #991b1b; border-radius: 6px; padding: 1px 4px; white-space: nowrap; }
-    .pl-nb { font-weight: 700; } .pl-couv td, .pl-couv th { background: #f9fafb; font-size: 12px; }
-    .pl-details { margin-top: 10px; } .pl-details summary { cursor: pointer; font-weight: 600; }
+    .pl-scroll { max-height: 560px; overflow: auto; border: 1px solid #e5e7eb; border-radius: 10px; margin: 8px 0; }
+    .pl-scroll .pl-grille { min-width: 640px; }
+    .pl-scroll .pl-entete { position: sticky; top: 0; z-index: 4; }
+    .pl-case { position: absolute; left: 0; right: 0; height: ${PL_H}px; cursor: pointer; }
+    .pl-case:hover { background: rgba(236, 72, 153, .08); }
+    .pl-evt { cursor: pointer; }
+    .pl-legende { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .pl-pastille { display: inline-flex !important; align-items: center; gap: 6px; border: 1px solid #e5e7eb; border-radius: 999px; padding: 4px 10px; font-size: 14px; cursor: pointer; position: relative; margin: 0 !important; }
+    .pl-pastille span { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+    .pl-pastille small { color: #6b7280; }
+    .pl-pastille input[type=color] { position: absolute; opacity: 0; width: 100%; height: 100%; left: 0; top: 0; cursor: pointer; }
+    .pl-absents { background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 6px 10px; font-size: 13px; margin-bottom: 8px; }
+    .pl-form { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px; }
+    .pl-form-edit { background: #fff7ed; border-color: #fdba74; }
+    .pl-form-ligne { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+    .pl-form-ligne label { display: flex; flex-direction: column; font-size: 13px; flex: 1 1 120px; }
+    .pl-form-ligne select { padding: 8px; border-radius: 8px; border: 1px solid #d1d5db; font-size: 15px; }
+    .pl-jours { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+    .pl-jours label { display: inline-flex; gap: 4px; align-items: center; border: 1px solid #e5e7eb; border-radius: 8px; padding: 5px 8px; background: #fff; }
     .pl-paye { display: flex; gap: 6px; align-items: center; margin: 8px 0 2px; }
     .pl-paie-abs { background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 14px; }
     .pl-paie-abs ul { margin: 4px 0; padding-left: 18px; }
