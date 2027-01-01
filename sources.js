@@ -120,7 +120,9 @@ function renderSourcesView() {
   if (!box || box.classList.contains("hidden")) return;
   const [du, au, lib] = srcBornes();
   const R = srcCalcul(du, au);
-  const lignes = Object.entries(R.par).sort((a, b) => b[1].ca - a[1].ca);
+  // ✅ toutes les sources affichées, même sans vente sur la période (0 F)
+  SRC_LISTE.forEach((k) => { if (!R.par[k]) R.par[k] = { ca: 0, ventes: 0, remb: 0, cout: 0, manque: false }; });
+  const lignes = Object.entries(R.par).sort((a, b) => b[1].ca - a[1].ca || SRC_LISTE.indexOf(a[0]) - SRC_LISTE.indexOf(b[0]));
   const maxCa = Math.max(1, ...lignes.map(([, v]) => v.ca));
   const P = [["jour", "Aujourd'hui"], ["7j", "7 jours"], ["mois", "Ce mois"], ["moisDernier", "Mois dernier"], ["annee", "Cette année"], ["perso", "Du… au…"]];
   // 6 derniers mois
@@ -128,7 +130,7 @@ function renderSourcesView() {
   const mois = [];
   for (let i = 5; i >= 0; i--) { const d = new Date(Number(auj.slice(0, 4)), Number(auj.slice(5, 7)) - 1 - i, 1, 12); mois.push(toLocalDateStr(d).slice(0, 7)); }
   const parMois = mois.map((m) => srcCalcul(m + "-01", m + "-31"));
-  const toutes = [...new Set(parMois.flatMap((x) => Object.keys(x.par)))].sort((a, b) => SRC_LISTE.indexOf(a) - SRC_LISTE.indexOf(b));
+  const toutes = [...new Set(SRC_LISTE.concat(parMois.flatMap((x) => Object.keys(x.par))))].sort((a, b) => SRC_LISTE.indexOf(a) - SRC_LISTE.indexOf(b));
   const nomMois = (m) => new Date(m + "-15T12:00:00").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
   const pct = (x) => (R.total > 0 ? Math.round((x * 1000) / R.total) / 10 : 0).toString().replace(".", ",");
 
@@ -138,9 +140,9 @@ function renderSourcesView() {
       <label>Au <input type="date" value="${au}" onchange="src.au=this.value;renderSourcesView()"></label></div>` : ""}
     <div class="dashboard-summary" style="margin:10px 0;">
       <div class="card"><div class="label">${proEscape(lib)}</div><div class="value">${fmt(R.total)} FCFA</div><div class="sub">${R.nb} vente(s) • du ${fmtDateFr(du)} au ${fmtDateFr(au)}</div></div>
-      <div class="card"><div class="label">Meilleure source</div><div class="value">${lignes.length ? `${SRC_ICO[lignes[0][0]] || "✳️"} ${proEscape(lignes[0][0])}` : "—"}</div><div class="sub">${lignes.length ? pct(lignes[0][1].ca) + " % du CA" : ""}</div></div>
+      <div class="card"><div class="label">Meilleure source</div><div class="value">${R.total > 0 ? `${SRC_ICO[lignes[0][0]] || "✳️"} ${proEscape(lignes[0][0])}` : "—"}</div><div class="sub">${R.total > 0 ? pct(lignes[0][1].ca) + " % du CA" : ""}</div></div>
     </div>
-    ${lignes.length ? `
+    ${R.nb || R.total ? `
     <div class="src-barres">${lignes.map(([k, v]) => `<div class="src-barre">
         <div class="src-barre-nom">${SRC_ICO[k] || "✳️"} ${proEscape(k)}</div>
         <div class="src-barre-fond"><div style="width:${Math.max(0, (v.ca / maxCa) * 100)}%;background:${SRC_COULEUR[k] || "#6b7280"};"></div></div>
@@ -149,7 +151,7 @@ function renderSourcesView() {
       <thead><tr><th>Source</th><th>Ventes</th><th>CA</th><th>Part</th><th>Panier moyen</th><th>Bénéfice estimé*</th></tr></thead>
       <tbody>${lignes.map(([k, v]) => `<tr>
         <td data-label="Source"><strong>${SRC_ICO[k] || "✳️"} ${proEscape(k)}</strong></td>
-        <td data-label="Ventes">${v.ventes}${v.remb ? ` <small>(${v.remb} remb.)</small>` : ""}</td>
+        <td data-label="Ventes">${v.ventes || "—"}${v.remb ? ` <small>(${v.remb} remb.)</small>` : ""}</td>
         <td data-label="CA">${fmt(v.ca)} FCFA</td>
         <td data-label="Part">${pct(v.ca)} %</td>
         <td data-label="Panier moyen">${v.ventes ? fmt(Math.round(v.ca / v.ventes)) + " FCFA" : "—"}</td>
