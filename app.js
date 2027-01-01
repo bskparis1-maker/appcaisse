@@ -504,6 +504,7 @@ function fetchSalesFromSheet() {
             clientPhone: info.clientPhone || "",
             liveId: info.liveId || "", // ✅ vente rattachée à un live TikTok
             stand: !!info.stand,        // ✅ 24/12 : vente du stand (prime stand)
+            source: info.source || "",  // ✅ 01/01 : source de la vente (Boutique, Site web…)
             saleId: info.saleId || ""  // ✅ identifiant donné par l'app (02/12)
           };
         });
@@ -1565,9 +1566,11 @@ function confirmSale() {
     clientPhone,
     wholesale: !!wholesaleMode,
     liveId: typeof liveIdVenteCaisse === "function" ? liveIdVenteCaisse() : "", // ✅ case « Vente du live »
-    stand: !!document.getElementById("stand-caisse")?.checked // ✅ 24/12 : case « Vente du stand » (prime stand)
+    stand: !!document.getElementById("stand-caisse")?.checked, // ✅ 24/12 : case « Vente du stand » (prime stand)
+    source: typeof sourceVenteCaisse === "function" ? sourceVenteCaisse() : "" // ✅ 01/01 : source de la vente
   };
   { const cbStand = document.getElementById("stand-caisse"); if (cbStand) cbStand.checked = false; }
+  if (typeof sourceVenteReset === "function") sourceVenteReset();
 
   sales.push(sale);
   saveSales(sales);
@@ -3827,7 +3830,8 @@ async function validerRemboursement(sale, lignes, box) {
     clientPhone: sale.clientPhone || "",
     wholesale: false,
     liveId: sale.liveId || "", // ✅ un remboursement d'une vente du live est retiré du total du live
-    stand: !!sale.stand        // ✅ 24/12 : idem pour le stand (prime stand)
+    stand: !!sale.stand,       // ✅ 24/12 : idem pour le stand (prime stand)
+    source: typeof sourceDeVente === "function" ? sourceDeVente(sale) : (sale.source || "") // ✅ 01/01 : retiré de la même source
   };
   sales.push(refund);
   saveSales(sales);

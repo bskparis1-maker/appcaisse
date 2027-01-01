@@ -352,7 +352,8 @@ function livConstruireVente(c, date = null) {
     clientName: c["Client"] || "",
     clientPhone: c["Téléphone"] || "",
     wholesale: false,
-    liveId: c["Live ID"] || "" // ✅ vente comptée dans le live où la commande a été prise
+    liveId: c["Live ID"] || "", // ✅ vente comptée dans le live où la commande a été prise
+    source: c["Source"] || ""   // ✅ 01/01 : source de la commande (Pro → 🧭 Sources)
   };
 }
 
