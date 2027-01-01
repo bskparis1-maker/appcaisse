@@ -14,7 +14,7 @@ const pcMoisActuel = () => todayLocalStr().slice(0, 7);
 // ---------- salaires et primes ----------
 function pcEmployes() {
   if (typeof rh === "undefined") return [];
-  if (!(rh.employes || []).length && typeof rhLireLocal === "function") rhLireLocal();
+  if (!(rh.employes || []).length && !pcCache.cacheLu && typeof rhLireLocal === "function") { pcCache.cacheLu = true; rhLireLocal(); }
   return (rh.employes || []).filter((e) => e.actif !== false && Number(e.salaire) > 0);
 }
 const pcMoisResultat = () => String((typeof proState !== "undefined" && proState.refDate) || todayLocalStr()).slice(0, 7);
@@ -27,8 +27,22 @@ function pcPrimes(mois) {
     return { total: lignes.reduce((t, l) => t + l.montant, 0), lignes };
   } catch (e) { console.warn("Primes :", e); return { total: 0, lignes: [] }; }
 }
+// ✅ 01/01 soir : les primes (prime vendeur) utilisent le Résultat, qui utilise les charges fixes :
+// sans ce garde-fou, le calcul tournait en rond et l'app ramait. Résultat gardé en mémoire quelques secondes.
+const pcCache = { cle: "", val: null, at: 0, enCours: false };
 function pcAuto() {
   const mois = pcMoisResultat();
+  const cle = mois + "|" + (typeof sales !== "undefined" ? sales.length : 0) + "|" + ((typeof rh !== "undefined" && rh.employes) || []).length;
+  if (pcCache.val && pcCache.cle === cle && Date.now() - pcCache.at < 5000) return pcCache.val;
+  if (pcCache.enCours) return { mois, sal: [], primes: [], totalSal: 0, totalPrimes: 0, partiel: true };
+  pcCache.enCours = true;
+  try {
+    const v = pcAutoCalcul(mois);
+    pcCache.cle = cle; pcCache.val = v; pcCache.at = Date.now();
+    return v;
+  } finally { pcCache.enCours = false; }
+}
+function pcAutoCalcul(mois) {
   const sal = pcEmployes().map((e) => ({ nom: `👥 Salaire – ${e.nom}${e.poste ? " (" + e.poste + ")" : ""}`, montant: Math.round(Number(e.salaire) || 0) }));
   const pr = pcPrimes(mois);
   return { mois, sal, primes: pr.lignes.map((l) => ({ nom: "🎯 " + l.nom, montant: l.montant })), totalSal: sal.reduce((t, l) => t + l.montant, 0), totalPrimes: pr.total };
