@@ -9,10 +9,10 @@
 // la commande, remboursement → source de la vente remboursée, sinon Boutique.
 // Fichier chargé après livraisons.js (à la fin de index.html).
 
-const SRC_LISTE = ["Boutique", "Site web", "Live", "Instagram", "WhatsApp", "Appel", "Autre"];
-const SRC_ICO = { Boutique: "🏪", "Site web": "🌐", Live: "🎥", Instagram: "📸", WhatsApp: "💬", Appel: "📞", Autre: "✳️", "Non renseignée": "❔" };
-const SRC_COULEUR = { Boutique: "#ec4899", "Site web": "#2563eb", Live: "#7c3aed", Instagram: "#f97316", WhatsApp: "#16a34a", Appel: "#0891b2", Autre: "#6b7280", "Non renseignée": "#9ca3af" };
-const SRC_CAISSE = SRC_LISTE.filter((s) => s !== "Live"); // le live se coche avec « Vente du live »
+const SRC_LISTE = ["Boutique", "Stand", "Site web", "Live", "Instagram", "WhatsApp", "Appel", "Autre"];
+const SRC_ICO = { Boutique: "🏪", Stand: "⛺", "Site web": "🌐", Live: "🎥", Instagram: "📸", WhatsApp: "💬", Appel: "📞", Autre: "✳️", "Non renseignée": "❔" };
+const SRC_COULEUR = { Boutique: "#ec4899", Stand: "#ca8a04", "Site web": "#2563eb", Live: "#7c3aed", Instagram: "#f97316", WhatsApp: "#16a34a", Appel: "#0891b2", Autre: "#6b7280", "Non renseignée": "#9ca3af" };
+const SRC_CAISSE = SRC_LISTE.filter((s) => s !== "Live" && s !== "Stand"); // live et stand : avec leur case à cocher
 const src = { periode: "mois", du: "", au: "", choixCaisse: "Boutique" };
 
 // ---------- 🌐 Site web dans les commandes ----------
@@ -30,6 +30,8 @@ function srcNormaliser(s) {
 }
 function sourceDeVente(s, _profondeur) {
   if (!s) return "Boutique";
+  // ✅ vente cochée « Vente du stand » = ⛺ Stand (aussi les anciennes ventes et leurs remboursements)
+  if (s.stand && (!s.source || srcNormaliser(s.source) === "Boutique")) return "Stand";
   if (s.source) return srcNormaliser(s.source);
   if (s.liveId) return "Live";
   const motif = String(s.discountReason || "");
@@ -50,6 +52,7 @@ function sourceDeVente(s, _profondeur) {
 // ---------- caisse : choix de la source ----------
 function sourceVenteCaisse() {
   if (typeof liveIdVenteCaisse === "function" && liveIdVenteCaisse()) return "Live";
+  if (document.getElementById("stand-caisse")?.checked && (src.choixCaisse || "Boutique") === "Boutique") return "Stand";
   return src.choixCaisse || "Boutique";
 }
 function sourceVenteReset() { src.choixCaisse = "Boutique"; srcRendreCaisse(); }
@@ -66,7 +69,7 @@ function srcRendreCaisse() {
   }
   box.innerHTML = `<div class="src-titre">🧭 Source de la vente</div>
     <div class="src-chips">${SRC_CAISSE.map((s) => `<button type="button" class="src-chip ${s === src.choixCaisse ? "active" : ""}" onclick="srcChoisirCaisse('${s}')">${SRC_ICO[s]} ${s}</button>`).join("")}</div>
-    <small class="help-text">« Vente du live » cochée = 🎥 Live automatiquement.</small>`;
+    <small class="help-text">« Vente du live » cochée = 🎥 Live • « Vente du stand » cochée = ⛺ Stand, automatiquement.</small>`;
 }
 
 // =====================================================================
@@ -158,7 +161,7 @@ function renderSourcesView() {
         <td data-label="Bénéfice estimé">${fmt(Math.round(v.ca - v.cout))} FCFA${v.manque ? " ⚠️" : ""}</td></tr>`).join("")}</tbody>
     </table></div>
     <p class="help-text">* CA moins le coût d'achat des produits (coûts de revient de Pro → Résultat, gardés sur cet appareil). ${R.manque ? "⚠️ = des produits vendus n'ont pas de coût de revient (comptés 0) : le bénéfice est surestimé." : ""}
-      Les remboursements sont retirés de la source de la vente remboursée. Les ventes d'avant le 01/01/2027 n'avaient pas de source : elles sont comptées 🏪 Boutique (sauf live et livraisons).</p>`
+      Les remboursements sont retirés de la source de la vente remboursée. Les ventes d'avant le 01/01/2027 n'avaient pas de source : elles sont comptées 🏪 Boutique (sauf live, stand et livraisons).</p>`
     : `<div class="task-empty">Aucune vente sur cette période.</div>`}
 
     <h3 style="margin:16px 0 6px;">📅 Évolution sur 6 mois</h3>
