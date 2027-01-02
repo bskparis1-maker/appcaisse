@@ -45,10 +45,7 @@
         </div>
         <div class="cash-box-sub" id="caisse-balance-sub"></div>
       </div>
-      <div class="cash-actions">
-        <button class="primary-btn" onclick="openDepositModal()">🔐 Faire un dépôt dans le coffre</button>
-        <button class="secondary-btn" onclick="openCaisseCountModal()">🔒 Compter la caisse / ajuster</button>
-      </div>
+      <!-- ✅ 02/01 : dépôts et comptage de la caisse seulement dans Pro → Coffre -->
 
       <div class="payment-section">
         <h3>Promos & vente en gros</h3>
@@ -541,6 +538,7 @@
         <button class="danger-btn" onclick="openWithdrawModal()">Décaisser du coffre</button>
         <button class="secondary-btn" onclick="openDepositModal()">Déposer depuis la caisse</button>
         <button class="secondary-btn" onclick="openCoffreAdjustModal()">Ajuster le solde (comptage)</button>
+        <button class="secondary-btn" onclick="openCaisseCountModal()">🔒 Compter / ajuster la caisse</button>
       </div>
 
       <div class="dashboard-summary">
@@ -567,7 +565,7 @@
       <!-- ✅ CONTRÔLE DES ÉCARTS -->
       <h3>🔎 Contrôle des écarts</h3>
       <p class="help-text">
-        À chaque comptage (bouton « Compter / ajuster la caisse » dans l'onglet Caisse, ou « Ajuster le solde » ici),
+        À chaque comptage (boutons « Compter / ajuster la caisse » et « Ajuster le solde » ici),
         l'app compare ce qu'il <strong>devait</strong> y avoir avec ce qui a été <strong>compté</strong>.
         Un écart négatif = de l'argent manque.
       </p>
@@ -1492,6 +1490,7 @@
   <script src="planning.js"></script> <!-- ✅ 31/12 : Pro → 🗓️ Planning & absences (après rh.js) -->
   <script src="sources.js"></script> <!-- ✅ 01/01 : Pro → 🧭 Sources + source 🌐 Site web (après livraisons.js) -->
   <script src="paie-charges.js"></script> <!-- ✅ 01/01 : salaires + primes dans les charges fixes, mois de paie (après sources.js) -->
+  <script src="onglets.js"></script> <!-- ✅ 02/01 : onglets visibles par personne (après acces.js) -->
 
 
   <!-- ✅ B2B : ENCAISSER UN PAIEMENT -->
