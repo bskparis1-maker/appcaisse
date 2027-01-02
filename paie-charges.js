@@ -30,6 +30,7 @@ function pcPrimes(mois) {
 // ✅ 01/01 soir : les primes (prime vendeur) utilisent le Résultat, qui utilise les charges fixes :
 // sans ce garde-fou, le calcul tournait en rond et l'app ramait. Résultat gardé en mémoire quelques secondes.
 const pcCache = { cle: "", val: null, at: 0, enCours: false };
+const pcFenetre = { w: null };
 function pcAuto() {
   const mois = pcMoisResultat();
   const cle = mois + "|" + (typeof sales !== "undefined" ? sales.length : 0) + "|" + ((typeof rh !== "undefined" && rh.employes) || []).length;
@@ -122,6 +123,42 @@ function pcMenuMois() {
       const r = avantF.apply(this, arguments);
       if (rh.type === "paie" && pcMenuMois()) rhPrimeMaj(); // prime, absences… recalculées pour le mois passé
       return r;
+    };
+  }
+  // ✅ 02/01 : fiche de paie (et autres documents RH) qui s'ouvrait en page blanche.
+  // La fenêtre est ouverte DÈS le clic (avant l'enregistrement dans Google Sheets, sinon Chrome peut la bloquer
+  // ou la laisser vide), puis le document y est chargé comme une vraie page (Blob) au lieu de document.write.
+  if (typeof rhImprimer === "function") {
+    const avantI = rhImprimer;
+    window.rhImprimer = function () {
+      const vraiOpen = window.open;
+      window.open = function () {
+        const w = pcFenetre.w && !pcFenetre.w.closed ? pcFenetre.w : vraiOpen.apply(window, arguments);
+        pcFenetre.w = null;
+        if (!w) return null; // pop-up bloquée : rh.js affiche le document dans l'app
+        let html = "";
+        return { document: {
+          open() {}, write(h) { html += h; },
+          close() {
+            try { w.location.replace(URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }))); }
+            catch (e) { w.document.open(); w.document.write(html); w.document.close(); }
+          }
+        } };
+      };
+      try { return avantI.apply(this, arguments); } finally { window.open = vraiOpen; }
+    };
+  }
+  if (typeof rhGenerer === "function") {
+    const avantG = rhGenerer;
+    window.rhGenerer = async function () {
+      let w = null;
+      try {
+        w = window.open("", "_blank");
+        if (w) w.document.write(`<!DOCTYPE html><meta charset="utf-8"><title>Préparation…</title><p style="font-family:Arial;padding:30px;font-size:18px;">⏳ Préparation du document…</p>`);
+      } catch (e) { w = null; }
+      pcFenetre.w = w;
+      try { return await avantG.apply(this, arguments); }
+      finally { if (pcFenetre.w === w && w && !w.closed) w.close(); pcFenetre.w = null; } // pas utilisée (erreur, champ manquant…)
     };
   }
   const st = document.createElement("style");
